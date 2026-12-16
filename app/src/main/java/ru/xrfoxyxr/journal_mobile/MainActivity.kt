@@ -4,40 +4,281 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import ru.xrfoxyxr.journal_mobile.api.AuthRepository
+import ru.xrfoxyxr.journal_mobile.screens.auth.AuthUiState
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginScreen
+import ru.xrfoxyxr.journal_mobile.screens.auth.LoginViewModel
+import ru.xrfoxyxr.journal_mobile.storage.TokenStorage
 import ru.xrfoxyxr.journal_mobile.ui.theme.Journal_mobileTheme
+
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge()
 
-        setContent {
-            Journal_mobileTheme {
+        // Инициализация компонентов авторизации
+        // с учётом жизненного цикла приложения
 
-                var errorMessage by remember {
-                    mutableStateOf<String?>(null)
-                }
+        val factory = viewModelFactory {
+            initializer {
+                LoginViewModel(
+                    authRepository = AuthRepository(
+                        tokenStorage = TokenStorage(
+                            applicationContext
+                        )
+                    )
+                )
+            }
+        }
+
+        val loginViewModel = ViewModelProvider(
+            this,
+            factory
+        )[LoginViewModel::class.java]
+
+        setContent {
+
+            Journal_mobileTheme {
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    LoginScreen(
-                        onLogin = {
-                            // Временная заглушка до подключения API
-                            errorMessage =
-                                "Подключение к серверу ещё не настроено"
-                        },
-                        errorMessage = errorMessage
+                    JournalApp(
+                        loginViewModel = loginViewModel
                     )
+                }
+            }
+        }
+    }
+}
+
+
+// Управление корневым интерфейсом приложения
+// в зависимости от состояния авторизации
+
+@Composable
+private fun JournalApp(
+    loginViewModel: LoginViewModel
+) {
+
+    val uiState by loginViewModel.uiState
+        .collectAsStateWithLifecycle()
+
+    when (val state = uiState) {
+
+        AuthUiState.Restoring -> {
+
+            SessionStatusScreen(
+                title = "Journal",
+                message = "Проверка сохранённого сеанса...",
+                isLoading = true
+            )
+        }
+
+        is AuthUiState.SignedOut -> {
+
+            LoginScreen(
+                onLogin = loginViewModel::login,
+                isLoading = state.isLoading,
+                errorMessage = state.message,
+                retryAfterSeconds = state.retryAfterSeconds,
+                onClearMessage = loginViewModel::clearMessage
+            )
+        }
+
+        is AuthUiState.SignedIn -> {
+
+            // Временный экран авторизованного пользователя
+            // до подключения навигации и списка журналов
+
+            SessionStatusScreen(
+                title = state.user.name,
+                message = "Авторизация выполнена успешно",
+                primaryButtonText = "Выйти из аккаунта",
+                onPrimaryAction = loginViewModel::logout
+            )
+        }
+
+        is AuthUiState.RestoreError -> {
+
+            val message = if (state.retryAfterSeconds > 0) {
+                "${state.message}\n\n" +
+                        "Повторите попытку через " +
+                        "${state.retryAfterSeconds} сек."
+            } else {
+                state.message
+            }
+
+            SessionStatusScreen(
+                title = "Не удалось восстановить сеанс",
+                message = message,
+
+                primaryButtonText = "Повторить попытку",
+                primaryButtonEnabled =
+                    state.retryAfterSeconds == 0L,
+                onPrimaryAction =
+                    loginViewModel::retryRestore,
+
+                secondaryButtonText = if (
+                    state.canResetSession
+                ) {
+                    "Сбросить сеанс"
+                } else {
+                    null
+                },
+
+                onSecondaryAction =
+                    loginViewModel::logout,
+
+                isError = true
+            )
+        }
+
+        AuthUiState.SigningOut -> {
+
+            SessionStatusScreen(
+                title = "Завершение сеанса",
+                message = "Выполняется выход из аккаунта...",
+                isLoading = true
+            )
+        }
+
+        is AuthUiState.LogoutError -> {
+
+            SessionStatusScreen(
+                title = "Ошибка завершения сеанса",
+                message = state.message,
+                primaryButtonText = "Повторить попытку",
+                onPrimaryAction = loginViewModel::logout,
+                isError = true
+            )
+        }
+    }
+}
+
+
+// Общий экран состояний сеанса, загрузки
+// и восстановления после ошибок
+
+@Composable
+private fun SessionStatusScreen(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    isError: Boolean = false,
+    primaryButtonText: String? = null,
+    primaryButtonEnabled: Boolean = true,
+    onPrimaryAction: () -> Unit = {},
+    secondaryButtonText: String? = null,
+    onSecondaryAction: () -> Unit = {}
+) {
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .safeDrawingPadding(),
+
+        contentAlignment = Alignment.Center
+    ) {
+
+        Column(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+
+            horizontalAlignment =
+                Alignment.CenterHorizontally
+        ) {
+
+            if (isLoading) {
+
+                CircularProgressIndicator(
+                    modifier = Modifier.size(44.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp
+                )
+
+                Spacer(
+                    modifier = Modifier.height(24.dp)
+                )
+            }
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+
+                color = if (isError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
+
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            if (!isLoading && primaryButtonText != null) {
+
+                Spacer(modifier = Modifier.height(32.dp))
+
+                Button(
+                    onClick = onPrimaryAction,
+                    enabled = primaryButtonEnabled,
+
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(primaryButtonText)
+                }
+            }
+
+            if (!isLoading && secondaryButtonText != null) {
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedButton(
+                    onClick = onSecondaryAction,
+
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(secondaryButtonText)
                 }
             }
         }

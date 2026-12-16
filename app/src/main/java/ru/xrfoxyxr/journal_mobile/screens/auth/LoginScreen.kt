@@ -27,22 +27,23 @@ import androidx.compose.ui.unit.dp
 import ru.xrfoxyxr.journal_mobile.ui.theme.Journal_mobileTheme
 import java.util.Locale
 
-// Допустимый формат кода доступа
+
 private val AccessCodePattern =
     Regex("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$")
 
-// ==================================================
-// Экран авторизации
-// ==================================================
+
+// Экран авторизации и управление вводом кода доступа
 
 @Composable
 fun LoginScreen(
     onLogin: (String) -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
-    errorMessage: String? = null
+    errorMessage: String? = null,
+    retryAfterSeconds: Long = 0,
+    onClearMessage: () -> Unit = {}
 ) {
-    // Код не сохраняется при уничтожении экрана
+
     var accessCode by remember {
         mutableStateOf("")
     }
@@ -53,13 +54,17 @@ fun LoginScreen(
 
     val focusManager = LocalFocusManager.current
 
-    // Проверка формата кода перед отправкой
+    val isRateLimited = retryAfterSeconds > 0
+
+    val isCodeValid = AccessCodePattern.matches(accessCode)
+
     val canLogin =
-        AccessCodePattern.matches(accessCode) && !isLoading
+        isCodeValid && !isLoading && !isRateLimited
 
     val submitLogin: () -> Unit = {
         if (canLogin) {
             focusManager.clearFocus()
+            codeVisible = false
             onLogin(accessCode)
         }
     }
@@ -81,12 +86,13 @@ fun LoginScreen(
 
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Логотип приложения
+
+            // Фирменное оформление приложения
+
             JournalLogo()
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Название приложения
             Text(
                 text = "Journal",
                 style = MaterialTheme.typography.headlineLarge,
@@ -103,19 +109,30 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(48.dp))
 
-            // Поле ввода кода доступа
+
+            // Ввод и предварительная проверка кода доступа
+
             OutlinedTextField(
                 value = accessCode,
 
                 onValueChange = { value ->
+
                     accessCode = value
                         .uppercase(Locale.ROOT)
                         .take(12)
+
+                    if (!isRateLimited) {
+                        onClearMessage()
+                    }
                 },
 
                 modifier = Modifier.fillMaxWidth(),
+
                 enabled = !isLoading,
                 singleLine = true,
+
+                isError = accessCode.length == 12 &&
+                        !isCodeValid,
 
                 label = {
                     Text("Код доступа")
@@ -146,6 +163,8 @@ fun LoginScreen(
 
                 trailingIcon = {
                     TextButton(
+                        enabled = !isLoading,
+
                         onClick = {
                             codeVisible = !codeVisible
                         }
@@ -166,27 +185,65 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("12-символьный код")
+                        Text(
+                            text = if (
+                                accessCode.length == 12 &&
+                                !isCodeValid
+                            ) {
+                                "Недопустимые символы"
+                            } else {
+                                "12-символьный код"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
                         Text("${accessCode.length}/12")
                     }
                 }
             )
 
-            // Сообщение об ошибке авторизации
-            if (!errorMessage.isNullOrBlank()) {
+
+            // Отображение ошибок и ограничений авторизации
+
+            if (!errorMessage.isNullOrBlank() || isRateLimited) {
+
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor =
+                        MaterialTheme.colorScheme.onErrorContainer
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+
+                        if (!errorMessage.isNullOrBlank()) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        if (isRateLimited) {
+                            Text(
+                                text = "Повторите попытку через " +
+                                        formatRetryTime(retryAfterSeconds),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Кнопка авторизации
+
+            // Отправка запроса и отображение состояния загрузки
+
             Button(
                 onClick = submitLogin,
                 enabled = canLogin,
@@ -197,23 +254,37 @@ fun LoginScreen(
 
                 shape = RoundedCornerShape(12.dp)
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                } else {
-                    Text(
-                        text = "Войти",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+
+                when {
+
+                    isLoading -> {
+
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current
+                        )
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Text("Выполняется вход...")
+                    }
+
+                    isRateLimited -> {
+                        Text(
+                            text = "Повторить через " +
+                                    formatRetryTime(retryAfterSeconds)
+                        )
+                    }
+
+                    else -> {
+                        Text("Войти")
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Информация о приложении
             Text(
                 text = "Journal Mobile · XRfoxyXR",
                 style = MaterialTheme.typography.bodySmall,
@@ -224,12 +295,27 @@ fun LoginScreen(
     }
 }
 
-// ==================================================
-// Логотип приложения
-// ==================================================
+
+// Форматирование времени ожидания повторной авторизации
+
+private fun formatRetryTime(seconds: Long): String {
+
+    val remaining = seconds.coerceAtLeast(0)
+
+    return String.format(
+        Locale.ROOT,
+        "%02d:%02d",
+        remaining / 60,
+        remaining % 60
+    )
+}
+
+
+// Графическое представление логотипа приложения
 
 @Composable
 private fun JournalLogo() {
+
     val logoColor = MaterialTheme.colorScheme.primary
 
     Surface(
@@ -243,11 +329,12 @@ private fun JournalLogo() {
             Canvas(
                 modifier = Modifier.size(48.dp)
             ) {
+
                 val w = size.width
                 val h = size.height
 
-                // Левая и правая страницы книги
                 val book = Path().apply {
+
                     moveTo(w * 0.5f, h * 0.23f)
 
                     cubicTo(
@@ -280,7 +367,6 @@ private fun JournalLogo() {
 
                     close()
 
-                    // Центральная линия книги
                     moveTo(w * 0.5f, h * 0.23f)
                     lineTo(w * 0.5f, h * 0.86f)
                 }
@@ -299,9 +385,8 @@ private fun JournalLogo() {
     }
 }
 
-// ==================================================
-// Предварительный просмотр
-// ==================================================
+
+// Предварительный просмотр состояний экрана авторизации
 
 @Preview(
     name = "Светлая тема",
@@ -311,12 +396,12 @@ private fun JournalLogo() {
 )
 @Composable
 private fun LoginScreenLightPreview() {
+
     Journal_mobileTheme(darkTheme = false) {
-        LoginScreen(
-            onLogin = {}
-        )
+        LoginScreen(onLogin = {})
     }
 }
+
 
 @Preview(
     name = "Тёмная тема",
@@ -326,9 +411,27 @@ private fun LoginScreenLightPreview() {
 )
 @Composable
 private fun LoginScreenDarkPreview() {
+
+    Journal_mobileTheme(darkTheme = true) {
+        LoginScreen(onLogin = {})
+    }
+}
+
+
+@Preview(
+    name = "Ограничение попыток входа",
+    showBackground = true,
+    widthDp = 393,
+    heightDp = 852
+)
+@Composable
+private fun LoginScreenRateLimitPreview() {
+
     Journal_mobileTheme(darkTheme = true) {
         LoginScreen(
-            onLogin = {}
+            onLogin = {},
+            errorMessage = "Слишком много попыток входа",
+            retryAfterSeconds = 245
         )
     }
 }
