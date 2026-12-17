@@ -19,6 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import ru.xrfoxyxr.journal_mobile.api.AuthRepository
+import ru.xrfoxyxr.journal_mobile.api.JournalRepository
+import ru.xrfoxyxr.journal_mobile.navigation.JournalNavHost
 import ru.xrfoxyxr.journal_mobile.screens.auth.AuthUiState
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginScreen
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginViewModel
@@ -34,17 +36,17 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        // Инициализация компонентов авторизации
-        // с учётом жизненного цикла приложения
+        // Инициализация хранилища сеанса, репозиториев
+        // и компонентов управления авторизацией
+
+        val tokenStorage = TokenStorage(applicationContext)
+
+        val journalRepository = JournalRepository(tokenStorage)
 
         val factory = viewModelFactory {
             initializer {
                 LoginViewModel(
-                    authRepository = AuthRepository(
-                        tokenStorage = TokenStorage(
-                            applicationContext
-                        )
-                    )
+                    authRepository = AuthRepository(tokenStorage)
                 )
             }
         }
@@ -63,7 +65,8 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     JournalApp(
-                        loginViewModel = loginViewModel
+                        loginViewModel = loginViewModel,
+                        journalRepository = journalRepository
                     )
                 }
             }
@@ -72,12 +75,13 @@ class MainActivity : ComponentActivity() {
 }
 
 
-// Управление корневым интерфейсом приложения
-// в зависимости от состояния авторизации
+// Управление корневым интерфейсом, авторизацией
+// и навигацией между разделами приложения
 
 @Composable
 private fun JournalApp(
-    loginViewModel: LoginViewModel
+    loginViewModel: LoginViewModel,
+    journalRepository: JournalRepository
 ) {
 
     val uiState by loginViewModel.uiState
@@ -107,15 +111,17 @@ private fun JournalApp(
 
         is AuthUiState.SignedIn -> {
 
-            // Временный экран авторизованного пользователя
-            // до подключения навигации и списка журналов
+            key(state.user.id) {
 
-            SessionStatusScreen(
-                title = state.user.name,
-                message = "Авторизация выполнена успешно",
-                primaryButtonText = "Выйти из аккаунта",
-                onPrimaryAction = loginViewModel::logout
-            )
+                JournalNavHost(
+                    user = state.user,
+                    repository = journalRepository,
+                    onLogout = loginViewModel::logout,
+                    onSessionIssue = {
+                        loginViewModel.revalidateSession()
+                    }
+                )
+            }
         }
 
         is AuthUiState.RestoreError -> {
@@ -131,6 +137,7 @@ private fun JournalApp(
             SessionStatusScreen(
                 title = "Не удалось восстановить сеанс",
                 message = message,
+                isError = true,
 
                 primaryButtonText = "Повторить попытку",
                 primaryButtonEnabled =
@@ -146,10 +153,7 @@ private fun JournalApp(
                     null
                 },
 
-                onSecondaryAction =
-                    loginViewModel::logout,
-
-                isError = true
+                onSecondaryAction = loginViewModel::logout
             )
         }
 
@@ -167,17 +171,17 @@ private fun JournalApp(
             SessionStatusScreen(
                 title = "Ошибка завершения сеанса",
                 message = state.message,
+                isError = true,
                 primaryButtonText = "Повторить попытку",
-                onPrimaryAction = loginViewModel::logout,
-                isError = true
+                onPrimaryAction = loginViewModel::logout
             )
         }
     }
 }
 
 
-// Общий экран состояний сеанса, загрузки
-// и восстановления после ошибок
+// Общий интерфейс состояний загрузки, управления
+// пользовательским сеансом и восстановления после ошибок
 
 @Composable
 private fun SessionStatusScreen(
@@ -197,7 +201,6 @@ private fun SessionStatusScreen(
         modifier = modifier
             .fillMaxSize()
             .safeDrawingPadding(),
-
         contentAlignment = Alignment.Center
     ) {
 
@@ -208,8 +211,7 @@ private fun SessionStatusScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp),
 
-            horizontalAlignment =
-                Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
             if (isLoading) {
@@ -220,21 +222,17 @@ private fun SessionStatusScreen(
                     strokeWidth = 3.dp
                 )
 
-                Spacer(
-                    modifier = Modifier.height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
             }
 
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-
                 color = if (isError) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onBackground
                 },
-
                 textAlign = TextAlign.Center
             )
 
@@ -254,11 +252,9 @@ private fun SessionStatusScreen(
                 Button(
                     onClick = onPrimaryAction,
                     enabled = primaryButtonEnabled,
-
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
-
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(primaryButtonText)
@@ -271,11 +267,9 @@ private fun SessionStatusScreen(
 
                 OutlinedButton(
                     onClick = onSecondaryAction,
-
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
-
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(secondaryButtonText)

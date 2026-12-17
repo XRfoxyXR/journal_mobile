@@ -16,7 +16,7 @@ import ru.xrfoxyxr.journal_mobile.api.RestoreSessionResult
 import ru.xrfoxyxr.journal_mobile.models.AuthUser
 
 
-// Состояния авторизации и управления сеансом приложения
+// Состояния авторизации и управления пользовательским сеансом
 
 sealed interface AuthUiState {
 
@@ -63,8 +63,7 @@ class LoginViewModel(
     }
 
 
-    // Восстановление сохранённого сеанса и получение
-    // актуальной информации об аккаунте
+    // Восстановление и повторная проверка сеанса через центральный API
 
     private fun restoreSession() {
 
@@ -78,9 +77,7 @@ class LoginViewModel(
 
             try {
 
-                when (
-                    val result = authRepository.restoreSession()
-                ) {
+                when (val result = authRepository.restoreSession()) {
 
                     is RestoreSessionResult.Success -> {
                         _uiState.value = AuthUiState.SignedIn(
@@ -116,9 +113,6 @@ class LoginViewModel(
         }
     }
 
-
-    // Повторная проверка сеанса после ошибки восстановления
-
     fun retryRestore() {
 
         val state = _uiState.value
@@ -131,9 +125,15 @@ class LoginViewModel(
         }
     }
 
+    fun revalidateSession() {
 
-    // Авторизация по коду доступа с контролем состояния
-    // интерфейса и ограничением повторных запросов
+        if (_uiState.value is AuthUiState.SignedIn) {
+            restoreSession()
+        }
+    }
+
+
+    // Авторизация по коду доступа и управление состоянием входа
 
     fun login(code: String) {
 
@@ -158,9 +158,7 @@ class LoginViewModel(
 
             try {
 
-                when (
-                    val result = authRepository.login(code)
-                ) {
+                when (val result = authRepository.login(code)) {
 
                     is LoginResult.Success -> {
                         _uiState.value = AuthUiState.SignedIn(
@@ -190,16 +188,13 @@ class LoginViewModel(
     }
 
 
-    // Завершение текущего сеанса или сброс локальной
-    // авторизации при невозможности её восстановления
+    // Завершение серверного сеанса и сброс локальной авторизации
 
     fun logout() {
 
         if (operationJob?.isActive == true) return
 
-        val state = _uiState.value
-
-        val canLogout = when (state) {
+        val canLogout = when (val state = _uiState.value) {
 
             is AuthUiState.SignedIn -> true
 
@@ -221,9 +216,7 @@ class LoginViewModel(
 
             try {
 
-                when (
-                    val result = authRepository.logout()
-                ) {
+                when (val result = authRepository.logout()) {
 
                     LogoutResult.Success -> {
                         _uiState.value = AuthUiState.SignedOut()
@@ -254,7 +247,7 @@ class LoginViewModel(
     }
 
 
-    // Управление сообщениями интерфейса
+    // Управление сообщениями и ограничениями повторных запросов
 
     fun clearMessage() {
 
@@ -266,10 +259,6 @@ class LoginViewModel(
             )
         }
     }
-
-
-    // Управление временем ожидания повторного запроса
-    // на основании заголовка Retry-After центрального API
 
     private fun startCooldown(seconds: Long?) {
 
