@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +28,7 @@ import ru.xrfoxyxr.journal_mobile.screens.auth.LoginScreen
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginViewModel
 import ru.xrfoxyxr.journal_mobile.storage.TokenStorage
 import ru.xrfoxyxr.journal_mobile.storage.PreferencesStorage
-import ru.xrfoxyxr.journal_mobile.ui.theme.Journal_mobileTheme
+import ru.xrfoxyxr.journal_mobile.ui.theme.AppThemeHost
 
 
 class MainActivity : ComponentActivity() {
@@ -38,40 +39,107 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        // Инициализация хранилищ пользовательского сеанса,
-        // настроек приложения и сетевых репозиториев
 
-        val tokenStorage = TokenStorage(applicationContext)
-        val preferencesStorage = PreferencesStorage(applicationContext)
+        // ==================================================
+        // Инициализация хранилищ
+        // ==================================================
 
-        val journalRepository = JournalRepository(tokenStorage)
-        val gradeRepository = GradeRepository(tokenStorage)
+        val tokenStorage =
+            TokenStorage(applicationContext)
+
+        val preferencesStorage =
+            PreferencesStorage(applicationContext)
+
+
+        // ==================================================
+        // Инициализация сетевых репозиториев
+        // ==================================================
+
+        val journalRepository =
+            JournalRepository(tokenStorage)
+
+        val gradeRepository =
+            GradeRepository(tokenStorage)
+
+
+        // ==================================================
+        // Создание ViewModel авторизации
+        // ==================================================
 
         val factory = viewModelFactory {
+
             initializer {
+
                 LoginViewModel(
-                    authRepository = AuthRepository(tokenStorage)
+
+                    authRepository =
+                        AuthRepository(tokenStorage)
                 )
             }
         }
 
+
         val loginViewModel = ViewModelProvider(
+
             this,
+
             factory
+
         )[LoginViewModel::class.java]
+
+
+        // ==================================================
+        // Формирование корневого интерфейса
+        // ==================================================
 
         setContent {
 
-            Journal_mobileTheme {
+            AppThemeHost(
+
+                preferencesStorage = preferencesStorage
+
+            ) { darkTheme ->
+
+
+                // Настройка цвета системных иконок Android
+
+                SideEffect {
+
+                    val controller =
+                        WindowCompat.getInsetsController(
+
+                            window,
+
+                            window.decorView
+                        )
+
+                    controller.isAppearanceLightStatusBars =
+                        !darkTheme
+
+                    controller.isAppearanceLightNavigationBars =
+                        !darkTheme
+                }
+
+
+                // Основной контейнер приложения
 
                 Surface(
+
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+
+                    color =
+                        MaterialTheme.colorScheme.background
+
                 ) {
+
                     JournalApp(
+
                         loginViewModel = loginViewModel,
+
                         journalRepository = journalRepository,
+
                         gradeRepository = gradeRepository,
+
                         preferencesStorage = preferencesStorage
                     )
                 }
@@ -81,8 +149,10 @@ class MainActivity : ComponentActivity() {
 }
 
 
+// ==================================================
 // Управление корневым интерфейсом, авторизацией
 // и навигацией между разделами приложения
+// ==================================================
 
 @Composable
 private fun JournalApp(
@@ -95,94 +165,152 @@ private fun JournalApp(
     val uiState by loginViewModel.uiState
         .collectAsStateWithLifecycle()
 
+
     when (val state = uiState) {
+
+
+        // Восстановление сохранённого сеанса
 
         AuthUiState.Restoring -> {
 
             SessionStatusScreen(
+
                 title = "Journal",
+
                 message = "Проверка сохранённого сеанса...",
+
                 isLoading = true
             )
         }
 
+
+        // Пользователь не авторизован
+
         is AuthUiState.SignedOut -> {
 
             LoginScreen(
+
                 onLogin = loginViewModel::login,
+
                 isLoading = state.isLoading,
+
                 errorMessage = state.message,
+
                 retryAfterSeconds = state.retryAfterSeconds,
+
                 onClearMessage = loginViewModel::clearMessage
             )
         }
+
+
+        // Пользователь авторизован
 
         is AuthUiState.SignedIn -> {
 
             key(state.user.id) {
 
                 JournalNavHost(
+
                     user = state.user,
+
                     repository = journalRepository,
+
                     gradeRepository = gradeRepository,
+
                     preferencesStorage = preferencesStorage,
+
                     onLogout = loginViewModel::logout,
+
                     onSessionIssue = {
+
                         loginViewModel.revalidateSession()
                     }
                 )
             }
         }
 
+
+        // Ошибка восстановления пользовательского сеанса
+
         is AuthUiState.RestoreError -> {
 
-            val message = if (state.retryAfterSeconds > 0) {
+            val message = if (
+                state.retryAfterSeconds > 0
+            ) {
+
                 "${state.message}\n\n" +
                         "Повторите попытку через " +
                         "${state.retryAfterSeconds} сек."
+
             } else {
+
                 state.message
             }
 
+
             SessionStatusScreen(
+
                 title = "Не удалось восстановить сеанс",
+
                 message = message,
+
                 isError = true,
 
                 primaryButtonText = "Повторить попытку",
+
                 primaryButtonEnabled =
                     state.retryAfterSeconds == 0L,
+
                 onPrimaryAction =
                     loginViewModel::retryRestore,
+
 
                 secondaryButtonText = if (
                     state.canResetSession
                 ) {
+
                     "Сбросить сеанс"
+
                 } else {
+
                     null
                 },
 
-                onSecondaryAction = loginViewModel::logout
+                onSecondaryAction =
+                    loginViewModel::logout
             )
         }
+
+
+        // Выполняется выход из аккаунта
 
         AuthUiState.SigningOut -> {
 
             SessionStatusScreen(
+
                 title = "Завершение сеанса",
+
                 message = "Выполняется выход из аккаунта...",
+
                 isLoading = true
             )
         }
 
+
+        // Ошибка завершения пользовательского сеанса
+
         is AuthUiState.LogoutError -> {
 
             SessionStatusScreen(
+
                 title = "Ошибка завершения сеанса",
+
                 message = state.message,
+
                 isError = true,
+
                 primaryButtonText = "Повторить попытку",
+
                 onPrimaryAction = loginViewModel::logout
             )
         }
@@ -190,8 +318,10 @@ private fun JournalApp(
 }
 
 
+// ==================================================
 // Общий интерфейс состояний загрузки, управления
 // пользовательским сеансом и восстановления после ошибок
+// ==================================================
 
 @Composable
 private fun SessionStatusScreen(
@@ -208,84 +338,158 @@ private fun SessionStatusScreen(
 ) {
 
     Box(
+
         modifier = modifier
+
             .fillMaxSize()
+
             .safeDrawingPadding(),
+
         contentAlignment = Alignment.Center
+
     ) {
 
         Column(
+
             modifier = Modifier
+
                 .widthIn(max = 420.dp)
+
                 .fillMaxWidth()
+
                 .verticalScroll(rememberScrollState())
+
                 .padding(24.dp),
 
             horizontalAlignment = Alignment.CenterHorizontally
+
         ) {
+
+
+            // Индикатор загрузки
 
             if (isLoading) {
 
                 CircularProgressIndicator(
+
                     modifier = Modifier.size(44.dp),
-                    color = MaterialTheme.colorScheme.primary,
+
+                    color =
+                        MaterialTheme.colorScheme.primary,
+
                     strokeWidth = 3.dp
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(
+
+                    modifier = Modifier.height(24.dp)
+                )
             }
 
+
+            // Заголовок состояния
+
             Text(
+
                 text = title,
+
                 style = MaterialTheme.typography.headlineSmall,
+
                 color = if (isError) {
+
                     MaterialTheme.colorScheme.error
+
                 } else {
+
                     MaterialTheme.colorScheme.onBackground
                 },
+
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+
+            Spacer(
+
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            // Описание текущего состояния
 
             Text(
+
                 text = message,
+
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                color =
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+
                 textAlign = TextAlign.Center
             )
 
-            if (!isLoading && primaryButtonText != null) {
 
-                Spacer(modifier = Modifier.height(32.dp))
+            // Основное действие
+
+            if (
+                !isLoading &&
+                primaryButtonText != null
+            ) {
+
+                Spacer(
+
+                    modifier = Modifier.height(32.dp)
+                )
+
 
                 Button(
+
                     onClick = onPrimaryAction,
+
                     enabled = primaryButtonEnabled,
 
                     modifier = Modifier
+
                         .fillMaxWidth()
+
                         .heightIn(min = 52.dp),
 
                     shape = RoundedCornerShape(12.dp)
+
                 ) {
+
                     Text(primaryButtonText)
                 }
             }
 
-            if (!isLoading && secondaryButtonText != null) {
 
-                Spacer(modifier = Modifier.height(12.dp))
+            // Дополнительное действие
+
+            if (
+                !isLoading &&
+                secondaryButtonText != null
+            ) {
+
+                Spacer(
+
+                    modifier = Modifier.height(12.dp)
+                )
+
 
                 OutlinedButton(
+
                     onClick = onSecondaryAction,
 
                     modifier = Modifier
+
                         .fillMaxWidth()
+
                         .heightIn(min = 52.dp),
 
                     shape = RoundedCornerShape(12.dp)
+
                 ) {
+
                     Text(secondaryButtonText)
                 }
             }
