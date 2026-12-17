@@ -226,7 +226,14 @@ fun JournalNavHost(
                     onOpenStudentSelection = vm::openStudentSelection,
                     onDismissStudentSelection = vm::dismissStudentSelection,
                     onSaveOwnStudent = vm::saveOwnStudent,
-                    onRetryPersonalization = vm::retryPersonalization
+                    onRetryPersonalization = vm::retryPersonalization,
+
+                    // Управление просмотром и редактированием оценок
+
+                    onOpenGradeDetails = vm::openGradeDetails,
+                    onDismissGradeDetails = vm::dismissGradeDetails,
+                    onSaveGrade = vm::saveGrade,
+                    onReloadGradeDetails = vm::reloadGradeDetails
                 )
             }
         }
