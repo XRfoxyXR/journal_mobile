@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import ru.xrfoxyxr.journal_mobile.models.Grade
 import ru.xrfoxyxr.journal_mobile.models.GradeStatus
 import ru.xrfoxyxr.journal_mobile.models.GradeStudent
@@ -36,6 +37,7 @@ fun GradesScreen(
     modifier: Modifier = Modifier
 ) {
     val isPersonal = state.selectedStudentId != null
+    val compact = LocalConfiguration.current.screenHeightDp < 480
 
     BackHandler(enabled = isPersonal) {
         onClearSelectedStudent()
@@ -62,7 +64,31 @@ fun GradesScreen(
                 Text("Назад")
             }
 
-            Spacer(Modifier.weight(1f))
+            if (compact) {
+                Text(
+                    text = state.data?.journal?.subjectName
+                        ?: "Успеваемость",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (!isPersonal && state.data != null) {
+                    Spacer(Modifier.width(8.dp))
+
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = onSearch,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Поиск студента") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
 
             TextButton(
                 onClick = onRefresh,
@@ -79,33 +105,35 @@ fun GradesScreen(
             return
         }
 
-        Column(
-            modifier = Modifier.padding(
-                horizontal = 16.dp,
-                vertical = 8.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = if (isPersonal) {
-                    "Оценки студента"
-                } else {
-                    "Успеваемость"
-                },
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            state.data?.journal?.let { journal ->
+        if (!compact) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = 16.dp,
+                    vertical = 8.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    text = journal.subjectName,
-                    style = MaterialTheme.typography.titleMedium
+                    text = if (isPersonal) {
+                        "Оценки студента"
+                    } else {
+                        "Успеваемость"
+                    },
+                    style = MaterialTheme.typography.headlineMedium
                 )
 
-                Text(
-                    text = "${journal.groupName} · ${journal.yearName}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                state.data?.journal?.let { journal ->
+                    Text(
+                        text = journal.subjectName,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        text = "${journal.groupName} · ${journal.yearName}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
 
@@ -135,16 +163,19 @@ fun GradesScreen(
                     )
                 } else {
 
-                    GradesFilters(
-                        state = state,
-                        onSearch = onSearch
-                    )
+                    if (!compact) {
+                        GradesFilters(
+                            state = state,
+                            onSearch = onSearch
+                        )
+                    }
 
                     HorizontalDivider()
 
                     GradesTable(
                         state = state,
                         onSelectStudent = onSelectStudent,
+                        compact = compact,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -162,7 +193,10 @@ private fun GradesFilters(
     onSearch: (String) -> Unit
 ) {
     Column(
-        modifier = Modifier.padding(16.dp),
+        modifier = Modifier.padding(
+            horizontal = 16.dp,
+            vertical = 4.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedTextField(
@@ -191,6 +225,7 @@ private fun GradesFilters(
 private fun GradesTable(
     state: GradesUiState,
     onSelectStudent: (Long) -> Unit,
+    compact: Boolean,
     modifier: Modifier = Modifier
 ) {
     val topics = state.data?.topics.orEmpty()
@@ -198,7 +233,8 @@ private fun GradesTable(
 
     val nameWidth = 184.dp
     val averageWidth = 76.dp
-    val topicWidth = 80.dp
+    val topicWidth = 120.dp
+    val rowHeight = if (compact) 44.dp else 64.dp
 
     val tableWidth = nameWidth +
             averageWidth +
@@ -233,7 +269,7 @@ private fun GradesTable(
 
                         topics.forEach { topic ->
                             TableCell(
-                                text = "Т${topic.position}\n${topic.name}",
+                                text = topic.name,
                                 width = topicWidth,
                                 modifier = Modifier.clickable {
                                     selectedTopic = topic
@@ -261,6 +297,7 @@ private fun GradesTable(
                             TableCell(
                                 text = student.fullName,
                                 width = nameWidth,
+                                height = rowHeight,
                                 modifier = Modifier.clickable {
                                     onSelectStudent(student.id)
                                 }
@@ -270,7 +307,8 @@ private fun GradesTable(
                                 text = formatAverage(
                                     student.statistics.averageGrade
                                 ),
-                                width = averageWidth
+                                width = averageWidth,
+                                height = rowHeight
                             )
 
                             topics.forEach { topic ->
@@ -281,8 +319,8 @@ private fun GradesTable(
                                     ),
                                     modifier = Modifier
                                         .width(topicWidth)
-                                        .height(64.dp)
-                                        .padding(6.dp)
+                                        .height(rowHeight)
+                                        .padding(if (compact) 3.dp else 6.dp)
                                 )
                             }
                         }
@@ -301,12 +339,6 @@ private fun GradesTable(
             )
         }
 
-        Text(
-            text = "Нажмите на ФИО для просмотра оценок студента",
-            modifier = Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 
     selectedTopic?.let { topic ->
@@ -315,7 +347,7 @@ private fun GradesTable(
                 selectedTopic = null
             },
             title = {
-                Text("Тема ${topic.position}")
+                Text("Информация о теме")
             },
             text = {
                 Column(
@@ -348,12 +380,13 @@ private fun GradesTable(
 private fun TableCell(
     text: String,
     width: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp = 64.dp
 ) {
     Box(
         modifier = Modifier
             .width(width)
-            .height(64.dp)
+            .height(height)
             .then(modifier)
             .padding(8.dp),
         contentAlignment = Alignment.Center
@@ -487,12 +520,6 @@ private fun StudentGrades(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "Тема ${topic.position}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
                         Text(
                             text = topic.name,
                             style = MaterialTheme.typography.bodyLarge
