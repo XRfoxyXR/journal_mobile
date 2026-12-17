@@ -10,113 +10,184 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+
 // ==================================================
 // Цветовая схема тёмной темы
 // ==================================================
 
 private val DarkColorScheme = darkColorScheme(
+
+    // Основные акцентные цвета
+
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
-    primaryContainer = Color(0xFF51272D),
-    onPrimaryContainer = Color(0xFFFFADB3),
+
+    primaryContainer = DarkPrimaryContainer,
+    onPrimaryContainer = DarkOnPrimaryContainer,
+
+
+    // Вторичные акцентные цвета
 
     secondary = DarkTextSecondary,
     onSecondary = DarkBackground,
-    secondaryContainer = Color(0xFF30323A),
+
+    secondaryContainer = DarkSurfaceHover,
     onSecondaryContainer = DarkTextPrimary,
 
-    tertiary = DarkPrimary,
-    onTertiary = DarkOnPrimary,
-    tertiaryContainer = Color(0xFF51272D),
-    onTertiaryContainer = Color(0xFFFFADB3),
+
+    // Дополнительные акцентные цвета
+
+    tertiary = DarkInfo,
+    onTertiary = DarkBackground,
+
+    tertiaryContainer = DarkInfoBackground,
+    onTertiaryContainer = DarkTextPrimary,
+
+
+    // Основной фон приложения
 
     background = DarkBackground,
     onBackground = DarkTextPrimary,
 
+
+    // Поверхности компонентов
+
     surface = DarkSurface,
     onSurface = DarkTextPrimary,
 
-    surfaceVariant = Color(0xFF30323A),
+    surfaceVariant = DarkSurfaceHover,
     onSurfaceVariant = DarkTextSecondary,
 
-    surfaceContainerLowest = Color(0xFF101115),
-    surfaceContainerLow = Color(0xFF1B1C21),
+
+    // Уровни поверхностей Material Design
+
+    surfaceContainerLowest = DarkBackground,
+    surfaceContainerLow = DarkSurfaceSecondary,
     surfaceContainer = DarkSurface,
-    surfaceContainerHigh = Color(0xFF292B33),
-    surfaceContainerHighest = Color(0xFF30323A),
+    surfaceContainerHigh = DarkSurfaceHover,
+    surfaceContainerHighest = DarkOutline,
 
     surfaceDim = DarkBackground,
-    surfaceBright = Color(0xFF383A43),
+    surfaceBright = DarkOutline,
     surfaceTint = DarkPrimary,
 
-    outline = Color(0xFF858793),
+
+    // Границы и разделители
+
+    outline = DarkTextMuted,
     outlineVariant = DarkOutline,
 
-    error = DarkGradeDebtText,
-    onError = DarkGradeDebtBackground,
-    errorContainer = DarkGradeDebtBackground,
-    onErrorContainer = DarkGradeDebtText,
+
+    // Ошибки и предупреждения
+
+    error = DarkDanger,
+    onError = DarkDangerBackground,
+
+    errorContainer = DarkDangerBackground,
+    onErrorContainer = DarkDanger,
+
+
+    // Инверсные цвета
 
     inverseSurface = LightSurface,
     inverseOnSurface = LightTextPrimary,
     inversePrimary = LightPrimary,
 
+
+    // Затемнение фонового содержимого
+
     scrim = Color.Black
 )
+
 
 // ==================================================
 // Цветовая схема светлой темы
 // ==================================================
 
 private val LightColorScheme = lightColorScheme(
+
+    // Основные акцентные цвета
+
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
-    primaryContainer = Color(0xFFFCE4E7),
-    onPrimaryContainer = Color(0xFF801F2D),
+
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
+
+
+    // Вторичные акцентные цвета
 
     secondary = LightTextSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE7E8ED),
+
+    secondaryContainer = LightSurfaceHover,
     onSecondaryContainer = LightTextPrimary,
 
-    tertiary = LightPrimary,
-    onTertiary = LightOnPrimary,
-    tertiaryContainer = Color(0xFFFCE4E7),
-    onTertiaryContainer = Color(0xFF801F2D),
+
+    // Дополнительные акцентные цвета
+
+    tertiary = LightInfo,
+    onTertiary = Color.White,
+
+    tertiaryContainer = LightInfoBackground,
+    onTertiaryContainer = LightInfo,
+
+
+    // Основной фон приложения
 
     background = LightBackground,
     onBackground = LightTextPrimary,
 
+
+    // Поверхности компонентов
+
     surface = LightSurface,
     onSurface = LightTextPrimary,
 
-    surfaceVariant = Color(0xFFE7E8ED),
+    surfaceVariant = LightSurfaceHover,
     onSurfaceVariant = LightTextSecondary,
 
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF8F8FA),
-    surfaceContainer = Color(0xFFF0F0F3),
-    surfaceContainerHigh = Color(0xFFE9E9ED),
-    surfaceContainerHighest = Color(0xFFE2E3E8),
 
-    surfaceDim = Color(0xFFDADCE2),
+    // Уровни поверхностей Material Design
+
+    surfaceContainerLowest = LightSurface,
+    surfaceContainerLow = LightSurfaceSecondary,
+    surfaceContainer = LightSurface,
+    surfaceContainerHigh = LightSurfaceHover,
+    surfaceContainerHighest = LightOutline,
+
+    surfaceDim = LightSurfaceHover,
     surfaceBright = LightSurface,
     surfaceTint = LightPrimary,
 
-    outline = Color(0xFF777984),
+
+    // Границы и разделители
+
+    outline = LightTextMuted,
     outlineVariant = LightOutline,
 
-    error = LightGradeDebtText,
+
+    // Ошибки и предупреждения
+
+    error = LightDanger,
     onError = Color.White,
-    errorContainer = LightGradeDebtBackground,
-    onErrorContainer = LightGradeDebtText,
+
+    errorContainer = LightDangerBackground,
+    onErrorContainer = LightDanger,
+
+
+    // Инверсные цвета
 
     inverseSurface = DarkSurface,
     inverseOnSurface = DarkTextPrimary,
     inversePrimary = DarkPrimary,
 
+
+    // Затемнение фонового содержимого
+
     scrim = Color.Black
 )
+
 
 // ==================================================
 // Модели цветов оценок
@@ -134,11 +205,13 @@ data class JournalGradeColors(
     val changed: GradeColors
 )
 
+
 // ==================================================
 // Цвета оценок для тёмной темы
 // ==================================================
 
 private val DarkGradeColors = JournalGradeColors(
+
     debt = GradeColors(
         background = DarkGradeDebtBackground,
         content = DarkGradeDebtText
@@ -160,11 +233,13 @@ private val DarkGradeColors = JournalGradeColors(
     )
 )
 
+
 // ==================================================
 // Цвета оценок для светлой темы
 // ==================================================
 
 private val LightGradeColors = JournalGradeColors(
+
     debt = GradeColors(
         background = LightGradeDebtBackground,
         content = LightGradeDebtText
@@ -186,21 +261,31 @@ private val LightGradeColors = JournalGradeColors(
     )
 )
 
+
 // ==================================================
 // Предоставление дополнительных цветов интерфейсу
 // ==================================================
 
-private val LocalJournalGradeColors = staticCompositionLocalOf {
-    LightGradeColors
-}
+private val LocalJournalGradeColors =
+    staticCompositionLocalOf {
+        LightGradeColors
+    }
+
+
+// ==================================================
+// Доступ к специализированной палитре Journal
+// ==================================================
 
 object JournalTheme {
 
     val gradeColors: JournalGradeColors
+
         @Composable
         @ReadOnlyComposable
+
         get() = LocalJournalGradeColors.current
 }
+
 
 // ==================================================
 // Основная тема приложения
@@ -211,11 +296,17 @@ fun Journal_mobileTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
+
+    // Выбор основной цветовой схемы
+
     val colorScheme = if (darkTheme) {
         DarkColorScheme
     } else {
         LightColorScheme
     }
+
+
+    // Выбор специализированных цветов оценок
 
     val gradeColors = if (darkTheme) {
         DarkGradeColors
@@ -223,9 +314,13 @@ fun Journal_mobileTheme(
         LightGradeColors
     }
 
+
+    // Предоставление цветовой схемы компонентам приложения
+
     CompositionLocalProvider(
         LocalJournalGradeColors provides gradeColors
     ) {
+
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
