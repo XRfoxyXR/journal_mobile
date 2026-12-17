@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.xrfoxyxr.journal_mobile.api.GradeRepository
@@ -17,9 +18,10 @@ import ru.xrfoxyxr.journal_mobile.models.Grade
 import ru.xrfoxyxr.journal_mobile.models.GradeStudent
 import ru.xrfoxyxr.journal_mobile.models.GradesResponse
 import ru.xrfoxyxr.journal_mobile.screens.journals.JournalSessionIssue
+import ru.xrfoxyxr.journal_mobile.storage.PreferencesStorage
 
 
-// Состояние журнала успеваемости и параметры отображения данных
+// Состояние успеваемости и персонализации пользователя
 
 data class GradesUiState(
     val data: GradesResponse? = null,
@@ -27,6 +29,14 @@ data class GradesUiState(
 
     val searchQuery: String = "",
     val selectedStudentId: Long? = null,
+
+    val ownStudentId: Long? = null,
+    val isPersonalizationLoading: Boolean = true,
+    val personalizationError: String? = null,
+
+    val showStudentSelection: Boolean = false,
+    val isSavingStudent: Boolean = false,
+    val studentSelectionError: String? = null,
 
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -56,6 +66,11 @@ data class GradesUiState(
             it.id == selectedStudentId
         }
 
+    val ownStudent: GradeStudent?
+        get() = data?.students?.firstOrNull {
+            it.id == ownStudentId
+        }
+
     fun getGrade(
         studentId: Long,
         topicId: Long
@@ -67,7 +82,9 @@ data class GradesUiState(
 
 class GradesViewModel(
     private val journalId: Long,
-    private val repository: GradeRepository
+    private val repository: GradeRepository,
+    private val userId: Long,
+    private val preferencesStorage: PreferencesStorage
 ) : ViewModel() {
 
     private val _uiState =
@@ -77,9 +94,13 @@ class GradesViewModel(
 
     private var requestJob: Job? = null
     private var cooldownJob: Job? = null
+    private var personalizationJob: Job? = null
+    private var studentSelectionJob: Job? = null
+
     private var requestGeneration = 0L
 
     init {
+        observePersonalization()
         refresh()
     }
 
@@ -94,6 +115,8 @@ class GradesViewModel(
         if (
             state.sessionIssue != null ||
             state.retryAfterSeconds > 0 ||
+            state.isSavingStudent ||
+            state.showStudentSelection ||
             requestJob?.isActive == true
         ) {
             return
@@ -192,6 +215,7 @@ class GradesViewModel(
             } catch (error: Exception) {
 
                 if (generation == requestGeneration) {
+
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         errorMessage =
@@ -251,6 +275,194 @@ class GradesViewModel(
     }
 
 
+    // Получение и наблюдение за локальной персонализацией
+
+    private fun observePersonalization() {
+
+        val state = _uiState.value
+
+        if (
+            state.sessionIssue != null ||
+            personalizationJob?.isActive == true
+        ) {
+            return
+        }
+
+        _uiState.value = state.copy(
+            isPersonalizationLoading = true,
+            personalizationError = null
+        )
+
+        personalizationJob = viewModelScope.launch {
+
+            try {
+
+                preferencesStorage
+                    .observeSelectedStudent(userId)
+                    .collect { studentId ->
+
+                        if (_uiState.value.sessionIssue == null) {
+
+                            _uiState.value = _uiState.value.copy(
+                                ownStudentId = studentId,
+                                isPersonalizationLoading = false,
+                                personalizationError = null
+                            )
+                        }
+                    }
+
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+
+                if (_uiState.value.sessionIssue == null) {
+
+                    _uiState.value = _uiState.value.copy(
+                        isPersonalizationLoading = false,
+                        personalizationError =
+                            "Не удалось загрузить персонализацию"
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryPersonalization() {
+        observePersonalization()
+    }
+
+
+    // Быстрый переход к собственным оценкам
+
+    fun openMyGrades() {
+
+        val state = _uiState.value
+
+        if (
+            state.sessionIssue != null ||
+            state.isLoading ||
+            state.isPersonalizationLoading ||
+            state.personalizationError != null ||
+            state.isSavingStudent
+        ) {
+            return
+        }
+
+        val student = state.ownStudent ?: return
+
+        selectStudent(student.id)
+    }
+
+
+    // Управление интерфейсом выбора собственного профиля
+
+    fun openStudentSelection() {
+
+        val state = _uiState.value
+
+        if (
+            state.sessionIssue != null ||
+            state.isLoading ||
+            state.isPersonalizationLoading ||
+            state.personalizationError != null ||
+            state.isSavingStudent ||
+            state.data?.students.isNullOrEmpty()
+        ) {
+            return
+        }
+
+        _uiState.value = state.copy(
+            showStudentSelection = true,
+            studentSelectionError = null
+        )
+    }
+
+    fun dismissStudentSelection() {
+
+        val state = _uiState.value
+
+        if (state.isSavingStudent) return
+
+        _uiState.value = state.copy(
+            showStudentSelection = false,
+            studentSelectionError = null
+        )
+    }
+
+
+    // Проверка и сохранение выбранного студента
+
+    fun saveOwnStudent(studentId: Long) {
+
+        val state = _uiState.value
+
+        if (
+            state.sessionIssue != null ||
+            state.isLoading ||
+            state.isPersonalizationLoading ||
+            state.personalizationError != null ||
+            state.isSavingStudent ||
+            !state.showStudentSelection ||
+            studentSelectionJob?.isActive == true
+        ) {
+            return
+        }
+
+        val studentExists = state.data?.students?.any {
+            it.id == studentId
+        } == true
+
+        if (!studentExists) {
+
+            _uiState.value = state.copy(
+                studentSelectionError = "Студент не найден"
+            )
+
+            return
+        }
+
+        _uiState.value = state.copy(
+            isSavingStudent = true,
+            studentSelectionError = null
+        )
+
+        studentSelectionJob = viewModelScope.launch {
+
+            try {
+
+                preferencesStorage.setSelectedStudent(
+                    userId = userId,
+                    studentId = studentId
+                )
+
+                if (_uiState.value.sessionIssue != null) {
+                    return@launch
+                }
+
+                _uiState.value = _uiState.value.copy(
+                    ownStudentId = studentId,
+                    showStudentSelection = false,
+                    isSavingStudent = false,
+                    studentSelectionError = null
+                )
+
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+
+                if (_uiState.value.sessionIssue == null) {
+
+                    _uiState.value = _uiState.value.copy(
+                        isSavingStudent = false,
+                        studentSelectionError =
+                            "Не удалось сохранить выбранного студента"
+                    )
+                }
+            }
+        }
+    }
+
+
     // Управление ограничениями повторных запросов
 
     private fun startCooldown(seconds: Long?) {
@@ -293,8 +505,11 @@ class GradesViewModel(
         requestGeneration++
 
         cooldownJob?.cancel()
+        personalizationJob?.cancel()
+        studentSelectionJob?.cancel()
 
         _uiState.value = GradesUiState(
+            isPersonalizationLoading = false,
             sessionIssue = issue
         )
     }
@@ -305,9 +520,13 @@ class GradesViewModel(
 
         requestJob?.cancel()
         cooldownJob?.cancel()
+        personalizationJob?.cancel()
+        studentSelectionJob?.cancel()
 
         requestJob = null
         cooldownJob = null
+        personalizationJob = null
+        studentSelectionJob = null
 
         _uiState.value = GradesUiState()
     }

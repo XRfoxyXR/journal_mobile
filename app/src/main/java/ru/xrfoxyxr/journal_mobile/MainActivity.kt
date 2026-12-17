@@ -26,6 +26,7 @@ import ru.xrfoxyxr.journal_mobile.screens.auth.AuthUiState
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginScreen
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginViewModel
 import ru.xrfoxyxr.journal_mobile.storage.TokenStorage
+import ru.xrfoxyxr.journal_mobile.storage.PreferencesStorage
 import ru.xrfoxyxr.journal_mobile.ui.theme.Journal_mobileTheme
 
 
@@ -37,10 +38,11 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        // Инициализация хранилища сеанса, репозиториев
-        // и компонентов управления авторизацией
+        // Инициализация хранилищ пользовательского сеанса,
+        // настроек приложения и сетевых репозиториев
 
         val tokenStorage = TokenStorage(applicationContext)
+        val preferencesStorage = PreferencesStorage(applicationContext)
 
         val journalRepository = JournalRepository(tokenStorage)
         val gradeRepository = GradeRepository(tokenStorage)
@@ -69,7 +71,8 @@ class MainActivity : ComponentActivity() {
                     JournalApp(
                         loginViewModel = loginViewModel,
                         journalRepository = journalRepository,
-                        gradeRepository = gradeRepository
+                        gradeRepository = gradeRepository,
+                        preferencesStorage = preferencesStorage
                     )
                 }
             }
@@ -85,7 +88,8 @@ class MainActivity : ComponentActivity() {
 private fun JournalApp(
     loginViewModel: LoginViewModel,
     journalRepository: JournalRepository,
-    gradeRepository: GradeRepository
+    gradeRepository: GradeRepository,
+    preferencesStorage: PreferencesStorage
 ) {
 
     val uiState by loginViewModel.uiState
@@ -121,6 +125,7 @@ private fun JournalApp(
                     user = state.user,
                     repository = journalRepository,
                     gradeRepository = gradeRepository,
+                    preferencesStorage = preferencesStorage,
                     onLogout = loginViewModel::logout,
                     onSessionIssue = {
                         loginViewModel.revalidateSession()

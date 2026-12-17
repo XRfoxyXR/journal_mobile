@@ -25,6 +25,9 @@ import ru.xrfoxyxr.journal_mobile.screens.journals.JournalsScreen
 import ru.xrfoxyxr.journal_mobile.screens.journals.JournalsViewModel
 import ru.xrfoxyxr.journal_mobile.screens.grades.GradesScreen
 import ru.xrfoxyxr.journal_mobile.screens.grades.GradesViewModel
+import ru.xrfoxyxr.journal_mobile.screens.settings.SettingsScreen
+import ru.xrfoxyxr.journal_mobile.screens.settings.SettingsViewModel
+import ru.xrfoxyxr.journal_mobile.storage.PreferencesStorage
 
 
 // Маршруты авторизованной части приложения
@@ -47,6 +50,7 @@ fun JournalNavHost(
     user: AuthUser,
     repository: JournalRepository,
     gradeRepository: GradeRepository,
+    preferencesStorage: PreferencesStorage,
     onLogout: () -> Unit,
     onSessionIssue: (JournalSessionIssue) -> Unit,
     modifier: Modifier = Modifier
@@ -60,6 +64,20 @@ fun JournalNavHost(
         viewModelFactory {
             initializer {
                 JournalsViewModel(repository)
+            }
+        }
+    }
+
+    val settingsFactory = remember(
+        user.id,
+        preferencesStorage
+    ) {
+        viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    userId = user.id,
+                    preferencesStorage = preferencesStorage
+                )
             }
         }
     }
@@ -133,6 +151,7 @@ fun JournalNavHost(
 
 
         // Просмотр групповой и индивидуальной успеваемости
+        // с поддержкой персонализации студента
 
         composable(
             route = JournalRoutes.GRADES,
@@ -148,8 +167,7 @@ fun JournalNavHost(
 
             if (journalId <= 0) {
 
-                PlaceholderScreen(
-                    title = "Ошибка",
+                InvalidRouteScreen(
                     message = "Некорректный идентификатор журнала",
                     onBack = {
                         navController.popBackStack()
@@ -160,13 +178,17 @@ fun JournalNavHost(
 
                 val gradesFactory = remember(
                     journalId,
-                    gradeRepository
+                    gradeRepository,
+                    user.id,
+                    preferencesStorage
                 ) {
                     viewModelFactory {
                         initializer {
                             GradesViewModel(
                                 journalId = journalId,
-                                repository = gradeRepository
+                                repository = gradeRepository,
+                                userId = user.id,
+                                preferencesStorage = preferencesStorage
                             )
                         }
                     }
@@ -196,20 +218,36 @@ fun JournalNavHost(
 
                     onRefresh = vm::refresh,
                     onSearch = vm::search,
+
                     onSelectStudent = vm::selectStudent,
-                    onClearSelectedStudent = vm::clearSelectedStudent
+                    onClearSelectedStudent = vm::clearSelectedStudent,
+
+                    onOpenMyGrades = vm::openMyGrades,
+                    onOpenStudentSelection = vm::openStudentSelection,
+                    onDismissStudentSelection = vm::dismissStudentSelection,
+                    onSaveOwnStudent = vm::saveOwnStudent,
+                    onRetryPersonalization = vm::retryPersonalization
                 )
             }
         }
 
 
-        // Настройки приложения и управление аккаунтом
+        // Настройки приложения, персонализация
+        // и управление пользовательским аккаунтом
 
-        composable(JournalRoutes.SETTINGS) {
+        composable(JournalRoutes.SETTINGS) { entry ->
 
-            PlaceholderScreen(
-                title = "Настройки",
-                message = user.name,
+            val vm: SettingsViewModel = viewModel(
+                viewModelStoreOwner = entry,
+                factory = settingsFactory
+            )
+
+            val state by vm.uiState
+                .collectAsStateWithLifecycle()
+
+            SettingsScreen(
+                user = user,
+                state = state,
 
                 onBack = {
                     navController.popBackStack()
@@ -218,7 +256,11 @@ fun JournalNavHost(
                 onLogout = {
                     closeNavigation()
                     onLogout()
-                }
+                },
+
+                onResetPersonalization = vm::resetPersonalization,
+                onRetry = vm::retry,
+                onClearResetError = vm::clearResetError
             )
         }
     }
@@ -247,15 +289,12 @@ fun JournalNavHost(
 }
 
 
-// Временный интерфейс нереализованных разделов
-// и обработки некорректных маршрутов
+// Интерфейс обработки некорректных маршрутов
 
 @Composable
-private fun PlaceholderScreen(
-    title: String,
+private fun InvalidRouteScreen(
     message: String,
-    onBack: () -> Unit,
-    onLogout: (() -> Unit)? = null
+    onBack: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -273,24 +312,15 @@ private fun PlaceholderScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium
+                text = "Ошибка",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.error
             )
 
             Text(
                 text = message,
                 textAlign = TextAlign.Center
             )
-
-            if (onLogout != null) {
-
-                Button(
-                    onClick = onLogout,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Выйти из аккаунта")
-                }
-            }
 
             OutlinedButton(
                 onClick = onBack,

@@ -12,10 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
 import ru.xrfoxyxr.journal_mobile.models.Grade
 import ru.xrfoxyxr.journal_mobile.models.GradeStatus
 import ru.xrfoxyxr.journal_mobile.models.GradeStudent
@@ -34,6 +34,11 @@ fun GradesScreen(
     onSearch: (String) -> Unit,
     onSelectStudent: (Long) -> Unit,
     onClearSelectedStudent: () -> Unit,
+    onOpenMyGrades: () -> Unit,
+    onOpenStudentSelection: () -> Unit,
+    onDismissStudentSelection: () -> Unit,
+    onSaveOwnStudent: (Long) -> Unit,
+    onRetryPersonalization: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isPersonal = state.selectedStudentId != null
@@ -65,6 +70,7 @@ fun GradesScreen(
             }
 
             if (compact) {
+
                 Text(
                     text = state.data?.journal?.subjectName
                         ?: "Успеваемость",
@@ -75,24 +81,40 @@ fun GradesScreen(
                 )
 
                 if (!isPersonal && state.data != null) {
+
                     Spacer(Modifier.width(8.dp))
 
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearch,
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Поиск студента") },
+                        placeholder = {
+                            Text("Поиск студента")
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
+
             } else {
+
                 Spacer(Modifier.weight(1f))
+            }
+
+            if (!isPersonal) {
+                PersonalizationAction(
+                    state = state,
+                    onOpenMyGrades = onOpenMyGrades,
+                    onOpenStudentSelection = onOpenStudentSelection,
+                    onRetryPersonalization = onRetryPersonalization
+                )
             }
 
             TextButton(
                 onClick = onRefresh,
                 enabled = !state.isLoading &&
+                        !state.isSavingStudent &&
+                        !state.showStudentSelection &&
                         state.retryAfterSeconds == 0L &&
                         state.sessionIssue == null
             ) {
@@ -106,6 +128,7 @@ fun GradesScreen(
         }
 
         if (!compact) {
+
             Column(
                 modifier = Modifier.padding(
                     horizontal = 16.dp,
@@ -115,7 +138,14 @@ fun GradesScreen(
             ) {
                 Text(
                     text = if (isPersonal) {
-                        "Оценки студента"
+                        if (
+                            state.selectedStudentId ==
+                            state.ownStudentId
+                        ) {
+                            "Мои оценки"
+                        } else {
+                            "Оценки студента"
+                        }
                     } else {
                         "Успеваемость"
                     },
@@ -123,6 +153,7 @@ fun GradesScreen(
                 )
 
                 state.data?.journal?.let { journal ->
+
                     Text(
                         text = journal.subjectName,
                         style = MaterialTheme.typography.titleMedium
@@ -138,6 +169,7 @@ fun GradesScreen(
         }
 
         when {
+
             state.isLoading -> {
                 GradesLoading(Modifier.weight(1f))
             }
@@ -156,11 +188,13 @@ fun GradesScreen(
                 val student = state.selectedStudent
 
                 if (student != null) {
+
                     StudentGrades(
                         state = state,
                         student = student,
                         modifier = Modifier.weight(1f)
                     )
+
                 } else {
 
                     if (!compact) {
@@ -179,6 +213,81 @@ fun GradesScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+    }
+
+
+    // Отображение диалога выбора собственного профиля
+
+    if (
+        state.showStudentSelection &&
+        state.data != null &&
+        state.sessionIssue == null
+    ) {
+
+        StudentSelectionDialog(
+            students = state.data.students,
+            selectedStudentId = state.ownStudentId,
+            onSelect = onSaveOwnStudent,
+            onDismiss = onDismissStudentSelection,
+            isSaving = state.isSavingStudent,
+            errorMessage = state.studentSelectionError
+        )
+    }
+}
+
+
+// Управление быстрым доступом к собственным оценкам
+
+@Composable
+private fun PersonalizationAction(
+    state: GradesUiState,
+    onOpenMyGrades: () -> Unit,
+    onOpenStudentSelection: () -> Unit,
+    onRetryPersonalization: () -> Unit
+) {
+
+    if (
+        state.sessionIssue != null ||
+        state.isLoading ||
+        state.data == null ||
+        state.isPersonalizationLoading ||
+        state.isSavingStudent
+    ) {
+        return
+    }
+
+    when {
+
+        state.personalizationError != null -> {
+
+            TextButton(
+                onClick = onRetryPersonalization
+            ) {
+                Text(
+                    text = "Ошибка профиля",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        state.ownStudent != null -> {
+
+            TextButton(
+                onClick = onOpenMyGrades
+            ) {
+                Text("Мои оценки")
+            }
+        }
+
+        state.ownStudentId == null &&
+                state.data.students.isNotEmpty() -> {
+
+            TextButton(
+                onClick = onOpenStudentSelection
+            ) {
+                Text("Выбрать себя")
             }
         }
     }
@@ -228,6 +337,7 @@ private fun GradesTable(
     compact: Boolean,
     modifier: Modifier = Modifier
 ) {
+
     val topics = state.data?.topics.orEmpty()
     val students = state.visibleStudents
 
@@ -264,10 +374,12 @@ private fun GradesTable(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row {
+
                         TableCell("Студент", nameWidth)
                         TableCell("Ср. балл", averageWidth)
 
                         topics.forEach { topic ->
+
                             TableCell(
                                 text = topic.name,
                                 width = topicWidth,
@@ -312,6 +424,7 @@ private fun GradesTable(
                             )
 
                             topics.forEach { topic ->
+
                                 GradeCell(
                                     grade = state.getGrade(
                                         student.id,
@@ -320,7 +433,9 @@ private fun GradesTable(
                                     modifier = Modifier
                                         .width(topicWidth)
                                         .height(rowHeight)
-                                        .padding(if (compact) 3.dp else 6.dp)
+                                        .padding(
+                                            if (compact) 3.dp else 6.dp
+                                        )
                                 )
                             }
                         }
@@ -332,23 +447,26 @@ private fun GradesTable(
         }
 
         if (students.isEmpty()) {
+
             Text(
                 text = "Студенты не найдены",
                 modifier = Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
     }
 
     selectedTopic?.let { topic ->
+
         AlertDialog(
             onDismissRequest = {
                 selectedTopic = null
             },
+
             title = {
                 Text("Информация о теме")
             },
+
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -360,7 +478,9 @@ private fun GradesTable(
                     }
                 }
             },
+
             confirmButton = {
+
                 TextButton(
                     onClick = {
                         selectedTopic = null
@@ -405,6 +525,7 @@ private fun GradeCell(
     grade: Grade?,
     modifier: Modifier = Modifier
 ) {
+
     val palette = JournalTheme.gradeColors
 
     val colors = when (grade?.status) {
@@ -446,6 +567,7 @@ private fun StudentGrades(
     student: GradeStudent,
     modifier: Modifier = Modifier
 ) {
+
     val statistics = student.statistics
     val topics = state.data?.topics.orEmpty()
 
@@ -455,14 +577,15 @@ private fun StudentGrades(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+
             Text(
                 text = student.fullName,
                 style = MaterialTheme.typography.headlineSmall
             )
-
         }
 
         item {
+
             StatisticCard(
                 label = "Средний балл",
                 value = formatAverage(statistics.averageGrade),
@@ -471,6 +594,7 @@ private fun StudentGrades(
         }
 
         item {
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -489,6 +613,7 @@ private fun StudentGrades(
         }
 
         item {
+
             Text(
                 text = "Оценки по темам",
                 style = MaterialTheme.typography.titleLarge,
