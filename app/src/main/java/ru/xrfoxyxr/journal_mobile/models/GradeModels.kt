@@ -2,6 +2,7 @@ package ru.xrfoxyxr.journal_mobile.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 
 
 // Полномочия пользователя в рамках учебного журнала
@@ -202,4 +203,52 @@ data class GradesResponse(
     val topics: List<GradeTopic>,
 
     val grades: List<Grade>
+)
+
+// Запись для выставления или изменения оценки
+
+@Serializable
+data class SaveGradeRecord(
+
+    @SerialName("student_id")
+    val studentId: Long,
+
+    @SerialName("topic_id")
+    val topicId: Long,
+
+    val grade: Int,
+
+    @SerialName("expected_grade")
+    val expectedGrade: Int?,
+
+    val comment: JsonPrimitive? = null
+)
+
+
+// Запрос на сохранение одной или нескольких оценок
+
+@Serializable
+data class SaveGradesRequest(
+    val records: List<SaveGradeRecord>
+)
+
+
+// Результат сохранения оценок на сервере
+
+@Serializable
+data class SaveGradesResponse(
+
+    val message: String,
+
+    @SerialName("journal_id")
+    val journalId: Long,
+
+    @SerialName("created_count")
+    val createdCount: Int,
+
+    @SerialName("updated_count")
+    val updatedCount: Int,
+
+    @SerialName("unchanged_count")
+    val unchangedCount: Int
 )

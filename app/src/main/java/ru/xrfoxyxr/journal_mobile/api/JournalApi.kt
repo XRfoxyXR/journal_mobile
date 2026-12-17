@@ -5,6 +5,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import ru.xrfoxyxr.journal_mobile.models.AuthUser
@@ -14,6 +15,8 @@ import ru.xrfoxyxr.journal_mobile.models.LogoutResponse
 import ru.xrfoxyxr.journal_mobile.models.Journal
 import ru.xrfoxyxr.journal_mobile.models.JournalsResponse
 import ru.xrfoxyxr.journal_mobile.models.GradesResponse
+import ru.xrfoxyxr.journal_mobile.models.SaveGradesRequest
+import ru.xrfoxyxr.journal_mobile.models.SaveGradesResponse
 
 
 interface JournalApi {
@@ -93,4 +96,20 @@ interface JournalApi {
         journalId: Long
 
     ): Response<GradesResponse>
+
+
+    // Выставление и изменение оценок студентов
+    // с поддержкой пакетного сохранения
+
+    @PUT("journal/grades/{journal_id}")
+    suspend fun saveGrades(
+        @Header("Authorization") authorization: String,
+
+        @Path("journal_id")
+        journalId: Long,
+
+        @Body
+        request: SaveGradesRequest
+
+    ): Response<SaveGradesResponse>
 }

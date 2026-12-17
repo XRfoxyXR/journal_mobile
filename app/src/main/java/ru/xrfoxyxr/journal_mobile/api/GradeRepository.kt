@@ -10,7 +10,9 @@ import ru.xrfoxyxr.journal_mobile.models.GradeStatus
 import ru.xrfoxyxr.journal_mobile.models.GradeTransferStatus
 import ru.xrfoxyxr.journal_mobile.storage.TokenStorage
 import java.io.IOException
-
+import kotlinx.serialization.json.JsonNull
+import ru.xrfoxyxr.journal_mobile.models.SaveGradesRequest
+import ru.xrfoxyxr.journal_mobile.models.SaveGradesResponse
 
 class GradeRepository(
     private val tokenStorage: TokenStorage,
@@ -118,6 +120,223 @@ class GradeRepository(
         return result
     }
 
+
+    // Сохранение оценок с проверкой запроса,
+    // результата операции и пользовательского сеанса
+
+    suspend fun saveGrades(
+        journalId: Long,
+        request: SaveGradesRequest
+    ): JournalResult<SaveGradesResponse> {
+
+        if (journalId <= 0) {
+            return JournalResult.Error(
+                "Некорректный идентификатор журнала"
+            )
+        }
+
+        val validationError = validateSaveRequest(request)
+
+        if (validationError != null) {
+            return JournalResult.Error(validationError)
+        }
+
+        val token = try {
+            tokenStorage.getToken()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            return JournalResult.Error(
+                "Не удалось получить сохранённый сеанс"
+            )
+        }
+
+        if (token == null) {
+            return JournalResult.Unauthorized
+        }
+
+        val result: JournalResult<SaveGradesResponse> = try {
+
+            val response = api.saveGrades(
+                authorization = "Bearer $token",
+                journalId = journalId,
+                request = request
+            )
+
+            response.errorBody()?.close()
+
+            if (!response.isSuccessful) {
+
+                handleHttpError(
+                    response = response,
+                    isWrite = true
+                )
+
+            } else {
+
+                val data = response.body()
+
+                when {
+
+                    data == null -> {
+                        JournalResult.Error(
+                            "Сервер вернул пустой ответ. " +
+                                    "Обновите журнал для проверки сохранения"
+                        )
+                    }
+
+                    !validateSaveResponse(
+                        data = data,
+                        journalId = journalId,
+                        recordsCount = request.records.size
+                    ) -> {
+                        JournalResult.Error(
+                            "Сервер вернул некорректный результат. " +
+                                    "Обновите журнал для проверки сохранения"
+                        )
+                    }
+
+                    else -> {
+                        JournalResult.Success(data)
+                    }
+                }
+            }
+
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: SerializationException) {
+
+            JournalResult.Error(
+                "Не удалось обработать ответ сервера. " +
+                        "Обновите журнал для проверки сохранения"
+            )
+
+        } catch (error: IOException) {
+
+            JournalResult.Error(
+                "Соединение с сервером прервано. " +
+                        "Результат сохранения неизвестен. " +
+                        "Обновите журнал"
+            )
+
+        } catch (error: Exception) {
+
+            JournalResult.Error(
+                "Не удалось подтвердить сохранение оценок. " +
+                        "Обновите журнал"
+            )
+        }
+
+        val currentToken = try {
+            tokenStorage.getToken()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            return JournalResult.Error(
+                "Не удалось проверить текущий сеанс. " +
+                        "Результат сохранения не подтверждён"
+            )
+        }
+
+        if (currentToken != token) {
+            return JournalResult.SessionChanged
+        }
+
+        return result
+    }
+
+    // Проверка записей перед отправкой на сервер
+
+    private fun validateSaveRequest(
+        request: SaveGradesRequest
+    ): String? {
+
+        if (request.records.size !in 1..2000) {
+            return "Недопустимое количество оценок"
+        }
+
+        val gradeKeys = HashSet<Pair<Long, Long>>()
+
+        for (record in request.records) {
+
+            if (record.studentId <= 0) {
+                return "Некорректный идентификатор студента"
+            }
+
+            if (record.topicId <= 0) {
+                return "Некорректный идентификатор темы"
+            }
+
+            if (record.grade !in 2..5) {
+                return "Оценка должна быть от 2 до 5"
+            }
+
+            val expectedGrade = record.expectedGrade
+
+            if (
+                expectedGrade != null &&
+                expectedGrade !in 2..5
+            ) {
+                return "Некорректное предыдущее значение оценки"
+            }
+
+            val comment = record.comment
+
+            if (comment != null && comment != JsonNull) {
+
+                if (!comment.isString) {
+                    return "Некорректный формат комментария"
+                }
+
+                val text = comment.content
+
+                if (text.codePointCount(0, text.length) > 2000) {
+                    return "Комментарий не должен превышать 2000 символов"
+                }
+            }
+
+            if (
+                !gradeKeys.add(
+                    record.studentId to record.topicId
+                )
+            ) {
+                return "Запрос содержит повторяющиеся оценки"
+            }
+        }
+
+        return null
+    }
+
+    // Проверка результата выполнения операции на сервере
+
+    private fun validateSaveResponse(
+        data: SaveGradesResponse,
+        journalId: Long,
+        recordsCount: Int
+    ): Boolean {
+
+        if (
+            data.journalId != journalId ||
+            data.message.isBlank()
+        ) {
+            return false
+        }
+
+        if (
+            data.createdCount !in 0..recordsCount ||
+            data.updatedCount !in 0..recordsCount ||
+            data.unchangedCount !in 0..recordsCount
+        ) {
+            return false
+        }
+
+        val processedCount =
+            data.createdCount +
+                    data.updatedCount +
+                    data.unchangedCount
+
+        return processedCount == recordsCount
+    }
 
     // Проверка структуры журнала, идентификаторов
     // и взаимосвязей между студентами, темами и оценками
@@ -244,11 +463,12 @@ class GradeRepository(
     }
 
 
-    // Преобразование HTTP-ошибок в результаты,
-    // используемые интерфейсом успеваемости
+    // Преобразование HTTP-ошибок получения
+    // и сохранения успеваемости
 
     private fun handleHttpError(
-        response: Response<*>
+        response: Response<*>,
+        isWrite: Boolean = false
     ): JournalResult<Nothing> {
 
         val statusCode = response.code()
@@ -261,19 +481,40 @@ class GradeRepository(
 
             400 -> "Некорректный запрос"
 
-            403 -> "Недостаточно прав доступа"
+            403 -> if (isWrite) {
+                "Недостаточно прав для изменения оценки " +
+                        "или комментария"
+            } else {
+                "Недостаточно прав доступа"
+            }
 
             404 -> "Учебный журнал не найден или недоступен"
 
-            409 -> "Данные журнала находятся в некорректном состоянии"
+            409 -> if (isWrite) {
+                "Сохранение отклонено: оценка или состояние " +
+                        "журнала изменились либо оценка содержит " +
+                        "чужой комментарий. Обновите журнал"
+            } else {
+                "Данные журнала находятся в некорректном состоянии"
+            }
 
             422 -> "Некорректные параметры запроса"
 
             429 -> "Слишком много запросов"
 
-            in 500..599 -> "Сервер временно недоступен"
+            in 500..599 -> if (isWrite) {
+                "Ошибка сервера. Результат сохранения " +
+                        "не подтверждён. Обновите журнал"
+            } else {
+                "Сервер временно недоступен"
+            }
 
-            else -> "Не удалось получить успеваемость"
+            else -> if (isWrite) {
+                "Не удалось подтвердить сохранение оценок. " +
+                        "Обновите журнал"
+            } else {
+                "Не удалось получить успеваемость"
+            }
         }
 
         val retryAfter = if (statusCode == 429) {

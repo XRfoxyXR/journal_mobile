@@ -20,6 +20,7 @@ import ru.xrfoxyxr.journal_mobile.models.Grade
 import ru.xrfoxyxr.journal_mobile.models.GradeStatus
 import ru.xrfoxyxr.journal_mobile.models.GradeStudent
 import ru.xrfoxyxr.journal_mobile.models.GradeTopic
+import ru.xrfoxyxr.journal_mobile.models.SaveGradeRecord
 import ru.xrfoxyxr.journal_mobile.ui.theme.JournalTheme
 import java.util.Locale
 
@@ -39,12 +40,18 @@ fun GradesScreen(
     onDismissStudentSelection: () -> Unit,
     onSaveOwnStudent: (Long) -> Unit,
     onRetryPersonalization: () -> Unit,
+    onOpenGradeDetails: (Long, Long) -> Unit,
+    onDismissGradeDetails: () -> Unit,
+    onSaveGrade: (SaveGradeRecord) -> Unit,
+    onReloadGradeDetails: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isPersonal = state.selectedStudentId != null
     val compact = LocalConfiguration.current.screenHeightDp < 480
 
-    BackHandler(enabled = isPersonal) {
+    val hasModal = state.gradeDetails != null || state.showStudentSelection
+
+    BackHandler(enabled = isPersonal && !hasModal) {
         onClearSelectedStudent()
     }
 
@@ -58,6 +65,7 @@ fun GradesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(
+                enabled = !hasModal && !state.isSavingGrade && !state.isSavingStudent,
                 onClick = {
                     if (isPersonal) {
                         onClearSelectedStudent()
@@ -115,6 +123,8 @@ fun GradesScreen(
                 enabled = !state.isLoading &&
                         !state.isSavingStudent &&
                         !state.showStudentSelection &&
+                        !state.isSavingGrade &&
+                        state.gradeDetails == null &&
                         state.retryAfterSeconds == 0L &&
                         state.sessionIssue == null
             ) {
@@ -192,6 +202,7 @@ fun GradesScreen(
                     StudentGrades(
                         state = state,
                         student = student,
+                        onOpenGradeDetails = onOpenGradeDetails,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -209,6 +220,7 @@ fun GradesScreen(
                     GradesTable(
                         state = state,
                         onSelectStudent = onSelectStudent,
+                        onOpenGradeDetails = onOpenGradeDetails,
                         compact = compact,
                         modifier = Modifier.weight(1f)
                     )
@@ -235,6 +247,47 @@ fun GradesScreen(
             errorMessage = state.studentSelectionError
         )
     }
+
+
+    // Отображение диалога просмотра и редактирования оценки
+
+    val detailsData = state.data
+    val detailsStudent = state.gradeDetailsStudent
+    val detailsTopic = state.gradeDetailsTopic
+
+    if (
+        state.gradeDetails != null &&
+        detailsData != null &&
+        detailsStudent != null &&
+        detailsTopic != null &&
+        state.sessionIssue == null &&
+        !state.showStudentSelection
+    ) {
+
+        val dialogError = if (state.retryAfterSeconds > 0) {
+            listOfNotNull(
+                state.gradeSaveError,
+                "Повторный запрос через ${state.retryAfterSeconds} сек."
+            ).joinToString("\n")
+        } else {
+            state.gradeSaveError
+        }
+
+        key(detailsStudent.id, detailsTopic.id) {
+            GradeDetailsDialog(
+                student = detailsStudent,
+                topic = detailsTopic,
+                grade = state.gradeDetailsGrade,
+                permissions = detailsData.permissions,
+                isSaving = state.isSavingGrade,
+                errorMessage = dialogError,
+                requiresRefresh = state.gradeRequiresRefresh,
+                onDismiss = onDismissGradeDetails,
+                onSave = onSaveGrade,
+                onReload = onReloadGradeDetails
+            )
+        }
+    }
 }
 
 
@@ -253,7 +306,9 @@ private fun PersonalizationAction(
         state.isLoading ||
         state.data == null ||
         state.isPersonalizationLoading ||
-        state.isSavingStudent
+        state.isSavingStudent ||
+        state.isSavingGrade ||
+        state.gradeDetails != null
     ) {
         return
     }
@@ -334,6 +389,7 @@ private fun GradesFilters(
 private fun GradesTable(
     state: GradesUiState,
     onSelectStudent: (Long) -> Unit,
+    onOpenGradeDetails: (Long, Long) -> Unit,
     compact: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -433,6 +489,11 @@ private fun GradesTable(
                                     modifier = Modifier
                                         .width(topicWidth)
                                         .height(rowHeight)
+                                        .clickable(
+                                            enabled = state.canOpenGradeDetails()
+                                        ) {
+                                            onOpenGradeDetails(student.id, topic.id)
+                                        }
                                         .padding(
                                             if (compact) 3.dp else 6.dp
                                         )
@@ -565,6 +626,7 @@ private fun GradeCell(
 private fun StudentGrades(
     state: GradesUiState,
     student: GradeStudent,
+    onOpenGradeDetails: (Long, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
 
@@ -629,6 +691,10 @@ private fun StudentGrades(
             val grade = state.getGrade(student.id, topic.id)
 
             Card(
+                onClick = {
+                    onOpenGradeDetails(student.id, topic.id)
+                },
+                enabled = state.canOpenGradeDetails(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
@@ -750,6 +816,21 @@ private fun GradesError(
             }
         }
     }
+}
+
+
+// Проверка возможности открыть диалог оценки
+
+private fun GradesUiState.canOpenGradeDetails(): Boolean {
+    return data != null &&
+            sessionIssue == null &&
+            !isLoading &&
+            !isSavingGrade &&
+            !isSavingStudent &&
+            !showStudentSelection &&
+            gradeDetails == null &&
+            !gradeRequiresRefresh &&
+            retryAfterSeconds == 0L
 }
 
 
