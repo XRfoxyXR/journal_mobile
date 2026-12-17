@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import ru.xrfoxyxr.journal_mobile.api.AuthRepository
 import ru.xrfoxyxr.journal_mobile.api.JournalRepository
+import ru.xrfoxyxr.journal_mobile.api.GradeRepository
 import ru.xrfoxyxr.journal_mobile.navigation.JournalNavHost
 import ru.xrfoxyxr.journal_mobile.screens.auth.AuthUiState
 import ru.xrfoxyxr.journal_mobile.screens.auth.LoginScreen
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val tokenStorage = TokenStorage(applicationContext)
 
         val journalRepository = JournalRepository(tokenStorage)
+        val gradeRepository = GradeRepository(tokenStorage)
 
         val factory = viewModelFactory {
             initializer {
@@ -66,7 +68,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     JournalApp(
                         loginViewModel = loginViewModel,
-                        journalRepository = journalRepository
+                        journalRepository = journalRepository,
+                        gradeRepository = gradeRepository
                     )
                 }
             }
@@ -81,7 +84,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun JournalApp(
     loginViewModel: LoginViewModel,
-    journalRepository: JournalRepository
+    journalRepository: JournalRepository,
+    gradeRepository: GradeRepository
 ) {
 
     val uiState by loginViewModel.uiState
@@ -116,6 +120,7 @@ private fun JournalApp(
                 JournalNavHost(
                     user = state.user,
                     repository = journalRepository,
+                    gradeRepository = gradeRepository,
                     onLogout = loginViewModel::logout,
                     onSessionIssue = {
                         loginViewModel.revalidateSession()
@@ -252,9 +257,11 @@ private fun SessionStatusScreen(
                 Button(
                     onClick = onPrimaryAction,
                     enabled = primaryButtonEnabled,
+
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
+
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(primaryButtonText)
@@ -267,9 +274,11 @@ private fun SessionStatusScreen(
 
                 OutlinedButton(
                     onClick = onSecondaryAction,
+
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
+
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(secondaryButtonText)

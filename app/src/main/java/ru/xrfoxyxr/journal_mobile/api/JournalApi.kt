@@ -13,6 +13,7 @@ import ru.xrfoxyxr.journal_mobile.models.LoginResponse
 import ru.xrfoxyxr.journal_mobile.models.LogoutResponse
 import ru.xrfoxyxr.journal_mobile.models.Journal
 import ru.xrfoxyxr.journal_mobile.models.JournalsResponse
+import ru.xrfoxyxr.journal_mobile.models.GradesResponse
 
 
 interface JournalApi {
@@ -35,8 +36,8 @@ interface JournalApi {
     ): Response<LogoutResponse>
 
 
-    // Получение доступных учебных журналов
-    // с поддержкой поиска, фильтрации и пагинации
+    // Получение учебных журналов с поддержкой
+    // поиска, фильтрации и постраничной загрузки
 
     @GET("journal/journals/my")
     suspend fun getMyJournals(
@@ -71,9 +72,6 @@ interface JournalApi {
 
     ): Response<JournalsResponse>
 
-
-    // Получение информации о конкретном учебном журнале
-
     @GET("journal/journals/{journal_id}")
     suspend fun getJournal(
         @Header("Authorization") authorization: String,
@@ -82,4 +80,17 @@ interface JournalApi {
         journalId: Long
 
     ): Response<Journal>
+
+
+    // Получение успеваемости студентов, учебных тем,
+    // статистики и полномочий пользователя
+
+    @GET("journal/grades/{journal_id}")
+    suspend fun getGrades(
+        @Header("Authorization") authorization: String,
+
+        @Path("journal_id")
+        journalId: Long
+
+    ): Response<GradesResponse>
 }

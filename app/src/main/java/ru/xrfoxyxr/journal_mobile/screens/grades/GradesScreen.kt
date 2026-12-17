@@ -1,0 +1,628 @@
+package ru.xrfoxyxr.journal_mobile.screens.grades
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import ru.xrfoxyxr.journal_mobile.models.Grade
+import ru.xrfoxyxr.journal_mobile.models.GradeStatus
+import ru.xrfoxyxr.journal_mobile.models.GradeStudent
+import ru.xrfoxyxr.journal_mobile.models.GradeTopic
+import ru.xrfoxyxr.journal_mobile.ui.theme.JournalTheme
+import java.util.Locale
+
+
+// Основной интерфейс просмотра успеваемости
+
+@Composable
+fun GradesScreen(
+    state: GradesUiState,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: (String) -> Unit,
+    onSelectStudent: (Long) -> Unit,
+    onClearSelectedStudent: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isPersonal = state.selectedStudentId != null
+
+    BackHandler(enabled = isPersonal) {
+        onClearSelectedStudent()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = {
+                    if (isPersonal) {
+                        onClearSelectedStudent()
+                    } else {
+                        onBack()
+                    }
+                }
+            ) {
+                Text("Назад")
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            TextButton(
+                onClick = onRefresh,
+                enabled = !state.isLoading &&
+                        state.retryAfterSeconds == 0L &&
+                        state.sessionIssue == null
+            ) {
+                Text("Обновить")
+            }
+        }
+
+        if (state.sessionIssue != null) {
+            GradesLoading(Modifier.weight(1f))
+            return
+        }
+
+        Column(
+            modifier = Modifier.padding(
+                horizontal = 16.dp,
+                vertical = 8.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = if (isPersonal) {
+                    "Оценки студента"
+                } else {
+                    "Успеваемость"
+                },
+                style = MaterialTheme.typography.headlineMedium
+            )
+
+            state.data?.journal?.let { journal ->
+                Text(
+                    text = journal.subjectName,
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Text(
+                    text = "${journal.groupName} · ${journal.yearName}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        when {
+            state.isLoading -> {
+                GradesLoading(Modifier.weight(1f))
+            }
+
+            state.errorMessage != null -> {
+                GradesError(
+                    message = state.errorMessage,
+                    retryAfterSeconds = state.retryAfterSeconds,
+                    onRetry = onRefresh,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            state.data != null -> {
+
+                val student = state.selectedStudent
+
+                if (student != null) {
+                    StudentGrades(
+                        state = state,
+                        student = student,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+
+                    GradesFilters(
+                        state = state,
+                        onSearch = onSearch
+                    )
+
+                    HorizontalDivider()
+
+                    GradesTable(
+                        state = state,
+                        onSelectStudent = onSelectStudent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+// Поиск студентов по ФИО
+
+@Composable
+private fun GradesFilters(
+    state: GradesUiState,
+    onSearch: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onSearch,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Поиск студента") },
+            placeholder = { Text("Фамилия или имя") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp)
+        )
+
+        Text(
+            text = "Студентов: ${state.visibleStudents.size}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+
+// Табличное представление успеваемости с общей
+// горизонтальной прокруткой заголовков и оценок
+
+@Composable
+private fun GradesTable(
+    state: GradesUiState,
+    onSelectStudent: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val topics = state.data?.topics.orEmpty()
+    val students = state.visibleStudents
+
+    val nameWidth = 184.dp
+    val averageWidth = 76.dp
+    val topicWidth = 80.dp
+
+    val tableWidth = nameWidth +
+            averageWidth +
+            topicWidth * topics.size
+
+    val horizontalScroll = rememberScrollState()
+
+    var selectedTopic by remember(state.data) {
+        mutableStateOf<GradeTopic?>(null)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .horizontalScroll(horizontalScroll)
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(tableWidth)
+                    .fillMaxHeight()
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row {
+                        TableCell("Студент", nameWidth)
+                        TableCell("Ср. балл", averageWidth)
+
+                        topics.forEach { topic ->
+                            TableCell(
+                                text = "Т${topic.position}\n${topic.name}",
+                                width = topicWidth,
+                                modifier = Modifier.clickable {
+                                    selectedTopic = topic
+                                }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    items(
+                        items = students,
+                        key = { it.id }
+                    ) { student ->
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TableCell(
+                                text = student.fullName,
+                                width = nameWidth,
+                                modifier = Modifier.clickable {
+                                    onSelectStudent(student.id)
+                                }
+                            )
+
+                            TableCell(
+                                text = formatAverage(
+                                    student.statistics.averageGrade
+                                ),
+                                width = averageWidth
+                            )
+
+                            topics.forEach { topic ->
+                                GradeCell(
+                                    grade = state.getGrade(
+                                        student.id,
+                                        topic.id
+                                    ),
+                                    modifier = Modifier
+                                        .width(topicWidth)
+                                        .height(64.dp)
+                                        .padding(6.dp)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+
+        if (students.isEmpty()) {
+            Text(
+                text = "Студенты не найдены",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Text(
+            text = "Нажмите на ФИО для просмотра оценок студента",
+            modifier = Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    selectedTopic?.let { topic ->
+        AlertDialog(
+            onDismissRequest = {
+                selectedTopic = null
+            },
+            title = {
+                Text("Тема ${topic.position}")
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(topic.name)
+
+                    if (!topic.description.isNullOrBlank()) {
+                        Text(topic.description)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        selectedTopic = null
+                    }
+                ) {
+                    Text("Закрыть")
+                }
+            }
+        )
+    }
+}
+
+
+// Ячейки таблицы и цветовое представление оценок
+
+@Composable
+private fun TableCell(
+    text: String,
+    width: Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(64.dp)
+            .then(modifier)
+            .padding(8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun GradeCell(
+    grade: Grade?,
+    modifier: Modifier = Modifier
+) {
+    val palette = JournalTheme.gradeColors
+
+    val colors = when (grade?.status) {
+
+        null,
+        GradeStatus.MISSING,
+        GradeStatus.DEBT -> palette.debt
+
+        GradeStatus.NOT_TRANSFERRED -> palette.pending
+
+        GradeStatus.TRANSFERRED -> palette.transferred
+
+        GradeStatus.CHANGED -> palette.changed
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = colors.background,
+        contentColor = colors.content
+    ) {
+        Box(
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = grade?.grade?.toString() ?: "—",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+    }
+}
+
+
+// Индивидуальная успеваемость студента по всем темам
+
+@Composable
+private fun StudentGrades(
+    state: GradesUiState,
+    student: GradeStudent,
+    modifier: Modifier = Modifier
+) {
+    val statistics = student.statistics
+    val topics = state.data?.topics.orEmpty()
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                text = student.fullName,
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+        }
+
+        item {
+            StatisticCard(
+                label = "Средний балл",
+                value = formatAverage(statistics.averageGrade),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatisticCard(
+                    label = "Сдано",
+                    value = "${statistics.passedCount}/${statistics.topicsCount}",
+                    modifier = Modifier.weight(1f)
+                )
+
+                StatisticCard(
+                    label = "Без оценки",
+                    value = statistics.missingCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        item {
+            Text(
+                text = "Оценки по темам",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        items(
+            items = topics,
+            key = { it.id }
+        ) { topic ->
+
+            val grade = state.getGrade(student.id, topic.id)
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.surfaceContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Тема ${topic.position}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Text(
+                            text = topic.name,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+
+                        Text(
+                            text = gradeStatusText(grade),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    GradeCell(
+                        grade = grade,
+                        modifier = Modifier.size(52.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+// Карточки статистических показателей
+
+@Composable
+private fun StatisticCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(
+            containerColor =
+                MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium
+            )
+
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium
+            )
+        }
+    }
+}
+
+
+// Состояния загрузки и восстановления после ошибок
+
+@Composable
+private fun GradesLoading(
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun GradesError(
+    message: String,
+    retryAfterSeconds: Long,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error
+            )
+
+            Button(
+                onClick = onRetry,
+                enabled = retryAfterSeconds == 0L
+            ) {
+                Text(
+                    if (retryAfterSeconds > 0) {
+                        "Повторить через $retryAfterSeconds сек."
+                    } else {
+                        "Повторить попытку"
+                    }
+                )
+            }
+        }
+    }
+}
+
+
+// Форматирование статистики и состояний оценок
+
+private fun formatAverage(value: Double?): String {
+
+    return value?.let {
+        String.format(Locale.getDefault(), "%.2f", it)
+    } ?: "—"
+}
+
+private fun gradeStatusText(grade: Grade?): String {
+
+    return when (grade?.status) {
+
+        null,
+        GradeStatus.MISSING -> "Оценка отсутствует"
+
+        GradeStatus.DEBT -> "Неудовлетворительная оценка"
+
+        GradeStatus.NOT_TRANSFERRED -> "Ожидает переноса"
+
+        GradeStatus.TRANSFERRED -> "Перенесена"
+
+        GradeStatus.CHANGED -> "Изменена после переноса"
+    }
+}

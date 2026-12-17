@@ -379,7 +379,7 @@ private fun JournalCard(
                     )
 
                     Text(
-                        text = "${journal.activeStudentsCount}",
+                        text = "${journal.studentsCount}",
                         style = MaterialTheme.typography.titleLarge
                     )
                 }

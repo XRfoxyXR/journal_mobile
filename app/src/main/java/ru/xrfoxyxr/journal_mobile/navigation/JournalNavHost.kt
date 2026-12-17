@@ -18,10 +18,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ru.xrfoxyxr.journal_mobile.api.JournalRepository
+import ru.xrfoxyxr.journal_mobile.api.GradeRepository
 import ru.xrfoxyxr.journal_mobile.models.AuthUser
 import ru.xrfoxyxr.journal_mobile.screens.journals.JournalSessionIssue
 import ru.xrfoxyxr.journal_mobile.screens.journals.JournalsScreen
 import ru.xrfoxyxr.journal_mobile.screens.journals.JournalsViewModel
+import ru.xrfoxyxr.journal_mobile.screens.grades.GradesScreen
+import ru.xrfoxyxr.journal_mobile.screens.grades.GradesViewModel
 
 
 // Маршруты авторизованной части приложения
@@ -36,21 +39,24 @@ object JournalRoutes {
 }
 
 
-// Навигация между экранами и управление состоянием сеанса
+// Управление навигацией, жизненным циклом экранов
+// и состоянием пользовательского сеанса
 
 @Composable
 fun JournalNavHost(
     user: AuthUser,
     repository: JournalRepository,
+    gradeRepository: GradeRepository,
     onLogout: () -> Unit,
     onSessionIssue: (JournalSessionIssue) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
     val currentEntry by navController.currentBackStackEntryAsState()
+
     val sessionIssueHandler by rememberUpdatedState(onSessionIssue)
 
-    val factory = remember(repository) {
+    val journalsFactory = remember(repository) {
         viewModelFactory {
             initializer {
                 JournalsViewModel(repository)
@@ -59,7 +65,9 @@ fun JournalNavHost(
     }
 
     val journalsEntry = remember(currentEntry) {
-        if (currentEntry == null) null else {
+        if (currentEntry == null) {
+            null
+        } else {
             try {
                 navController.getBackStackEntry(
                     JournalRoutes.JOURNALS
@@ -82,11 +90,14 @@ fun JournalNavHost(
         startDestination = JournalRoutes.JOURNALS,
         modifier = modifier.fillMaxSize()
     ) {
+
+        // Список доступных учебных журналов
+
         composable(JournalRoutes.JOURNALS) { entry ->
 
             val vm: JournalsViewModel = viewModel(
                 viewModelStoreOwner = entry,
-                factory = factory
+                factory = journalsFactory
             )
 
             val state by vm.uiState
@@ -120,6 +131,9 @@ fun JournalNavHost(
             )
         }
 
+
+        // Просмотр групповой и индивидуальной успеваемости
+
         composable(
             route = JournalRoutes.GRADES,
             arguments = listOf(
@@ -129,23 +143,67 @@ fun JournalNavHost(
             )
         ) { entry ->
 
-            val id = entry.arguments
+            val journalId = entry.arguments
                 ?.getLong("journalId") ?: 0L
 
-            PlaceholderScreen(
-                title = "Успеваемость",
+            if (journalId <= 0) {
 
-                message = if (id > 0) {
-                    "Журнал №$id\nРаздел в разработке"
-                } else {
-                    "Некорректный идентификатор журнала"
-                },
+                PlaceholderScreen(
+                    title = "Ошибка",
+                    message = "Некорректный идентификатор журнала",
+                    onBack = {
+                        navController.popBackStack()
+                    }
+                )
 
-                onBack = {
-                    navController.popBackStack()
+            } else {
+
+                val gradesFactory = remember(
+                    journalId,
+                    gradeRepository
+                ) {
+                    viewModelFactory {
+                        initializer {
+                            GradesViewModel(
+                                journalId = journalId,
+                                repository = gradeRepository
+                            )
+                        }
+                    }
                 }
-            )
+
+                val vm: GradesViewModel = viewModel(
+                    viewModelStoreOwner = entry,
+                    factory = gradesFactory
+                )
+
+                val state by vm.uiState
+                    .collectAsStateWithLifecycle()
+
+                LaunchedEffect(vm, state.sessionIssue) {
+                    state.sessionIssue?.let { issue ->
+                        closeNavigation()
+                        sessionIssueHandler(issue)
+                    }
+                }
+
+                GradesScreen(
+                    state = state,
+
+                    onBack = {
+                        navController.popBackStack()
+                    },
+
+                    onRefresh = vm::refresh,
+                    onSearch = vm::search,
+                    onSelectStudent = vm::selectStudent,
+                    onClearSelectedStudent = vm::clearSelectedStudent
+                )
+            }
         }
+
+
+        // Настройки приложения и управление аккаунтом
 
         composable(JournalRoutes.SETTINGS) {
 
@@ -166,13 +224,14 @@ fun JournalNavHost(
     }
 
 
-    // Наблюдение за сеансом независимо от открытого раздела
+    // Наблюдение за состоянием сеанса независимо
+    // от открытого раздела приложения
 
     if (journalsEntry != null) {
 
         val vm: JournalsViewModel = viewModel(
             viewModelStoreOwner = journalsEntry,
-            factory = factory
+            factory = journalsFactory
         )
 
         val state by vm.uiState
@@ -188,7 +247,8 @@ fun JournalNavHost(
 }
 
 
-// Временный интерфейс разделов до реализации их функциональности
+// Временный интерфейс нереализованных разделов
+// и обработки некорректных маршрутов
 
 @Composable
 private fun PlaceholderScreen(
@@ -201,7 +261,6 @@ private fun PlaceholderScreen(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding(),
-
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -224,6 +283,7 @@ private fun PlaceholderScreen(
             )
 
             if (onLogout != null) {
+
                 Button(
                     onClick = onLogout,
                     modifier = Modifier.fillMaxWidth()
