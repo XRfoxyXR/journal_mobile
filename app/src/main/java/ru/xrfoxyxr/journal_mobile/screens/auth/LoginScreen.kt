@@ -26,6 +26,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.xrfoxyxr.journal_mobile.ui.theme.Journal_mobileTheme
 import java.util.Locale
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import ru.xrfoxyxr.journal_mobile.R
 
 
 private val AccessCodePattern =
@@ -311,78 +315,19 @@ private fun formatRetryTime(seconds: Long): String {
 }
 
 
-// Графическое представление логотипа приложения
+// Фирменный логотип Journal
 
 @Composable
 private fun JournalLogo() {
 
-    val logoColor = MaterialTheme.colorScheme.primary
-
-    Surface(
-        modifier = Modifier.size(88.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Box(
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
-                modifier = Modifier.size(48.dp)
-            ) {
-
-                val w = size.width
-                val h = size.height
-
-                val book = Path().apply {
-
-                    moveTo(w * 0.5f, h * 0.23f)
-
-                    cubicTo(
-                        w * 0.37f, h * 0.12f,
-                        w * 0.20f, h * 0.10f,
-                        w * 0.08f, h * 0.19f
-                    )
-
-                    lineTo(w * 0.08f, h * 0.79f)
-
-                    cubicTo(
-                        w * 0.24f, h * 0.70f,
-                        w * 0.38f, h * 0.74f,
-                        w * 0.5f, h * 0.86f
-                    )
-
-                    cubicTo(
-                        w * 0.62f, h * 0.74f,
-                        w * 0.76f, h * 0.70f,
-                        w * 0.92f, h * 0.79f
-                    )
-
-                    lineTo(w * 0.92f, h * 0.19f)
-
-                    cubicTo(
-                        w * 0.80f, h * 0.10f,
-                        w * 0.63f, h * 0.12f,
-                        w * 0.5f, h * 0.23f
-                    )
-
-                    close()
-
-                    moveTo(w * 0.5f, h * 0.23f)
-                    lineTo(w * 0.5f, h * 0.86f)
-                }
-
-                drawPath(
-                    path = book,
-                    color = logoColor,
-                    style = Stroke(
-                        width = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-            }
-        }
-    }
+    Image(
+        painter = painterResource(
+            id = R.drawable.journal_logo
+        ),
+        contentDescription = "Логотип Journal",
+        modifier = Modifier.size(160.dp),
+        contentScale = ContentScale.Fit
+    )
 }
 
 
