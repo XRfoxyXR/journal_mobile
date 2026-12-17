@@ -24,6 +24,12 @@ import ru.xrfoxyxr.journal_mobile.screens.journals.JournalSessionIssue
 import ru.xrfoxyxr.journal_mobile.storage.PreferencesStorage
 
 
+// Резервное ограничение частоты запросов,
+// если сервер не передал корректный Retry-After
+
+private const val DEFAULT_RETRY_AFTER_SECONDS = 30L
+
+
 // Идентификаторы выбранной ячейки успеваемости
 
 data class GradeDetailsSelection(
@@ -64,6 +70,8 @@ data class GradesUiState(
     val sessionIssue: JournalSessionIssue? = null
 ) {
 
+    // Студенты, соответствующие поисковому запросу
+
     val visibleStudents: List<GradeStudent>
         get() {
             val searchTerms = searchQuery
@@ -81,15 +89,27 @@ data class GradesUiState(
             }
         }
 
+
+    // Студент открытой индивидуальной успеваемости
+
     val selectedStudent: GradeStudent?
         get() = data?.students?.firstOrNull {
             it.id == selectedStudentId
         }
 
+
+    // Студент, выбранный для персонализации
+
     val ownStudent: GradeStudent?
         get() = data?.students?.firstOrNull {
             it.id == ownStudentId
         }
+
+
+    // Наличие ограничения частоты запросов
+
+    val isRateLimited: Boolean
+        get() = retryAfterSeconds > 0L
 
 
     // Студент выбранной ячейки
@@ -142,6 +162,8 @@ data class GradesUiState(
         }
 
 
+    // Получение оценки по идентификаторам студента и темы
+
     fun getGrade(
         studentId: Long,
         topicId: Long
@@ -186,7 +208,7 @@ class GradesViewModel(
 
         if (
             state.sessionIssue != null ||
-            state.retryAfterSeconds > 0 ||
+            state.isRateLimited ||
             state.isSavingStudent ||
             state.showStudentSelection ||
             state.isSavingGrade ||
@@ -196,6 +218,7 @@ class GradesViewModel(
         }
 
         cooldownJob?.cancel()
+        cooldownJob = null
 
         val generation = ++requestGeneration
 
@@ -259,17 +282,20 @@ class GradesViewModel(
                             gradesByStudent = gradesIndex,
                             selectedStudentId = selectedStudentId,
                             isLoading = false,
-                            errorMessage = null
+                            errorMessage = null,
+                            retryAfterSeconds = 0
                         )
                     }
 
                     JournalResult.Unauthorized -> {
+
                         invalidateSession(
                             JournalSessionIssue.UNAUTHORIZED
                         )
                     }
 
                     JournalResult.SessionChanged -> {
+
                         invalidateSession(
                             JournalSessionIssue.SESSION_CHANGED
                         )
@@ -277,19 +303,14 @@ class GradesViewModel(
 
                     is JournalResult.Error -> {
 
-                        _uiState.value = _uiState.value.copy(
-                            isLoading = false,
-                            errorMessage = result.message,
-                            retryAfterSeconds =
-                                result.retryAfterSeconds ?: 0
-                        )
-
-                        startCooldown(result.retryAfterSeconds)
+                        handleGradesLoadError(result)
                     }
                 }
 
             } catch (error: CancellationException) {
+
                 throw error
+
             } catch (error: Exception) {
 
                 if (generation == requestGeneration) {
@@ -302,6 +323,24 @@ class GradesViewModel(
                 }
             }
         }
+    }
+
+
+    // Обработка ошибок загрузки успеваемости
+
+    private fun handleGradesLoadError(
+        result: JournalResult.Error
+    ) {
+
+        val retryAfter = resolveRetryAfter(result)
+
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            errorMessage = result.message,
+            retryAfterSeconds = retryAfter
+        )
+
+        startCooldown(retryAfter)
     }
 
 
@@ -352,9 +391,16 @@ class GradesViewModel(
 
     fun clearSelectedStudent() {
 
-        if (_uiState.value.gradeDetails != null) return
+        val state = _uiState.value
 
-        _uiState.value = _uiState.value.copy(
+        if (
+            state.sessionIssue != null ||
+            state.gradeDetails != null
+        ) {
+            return
+        }
+
+        _uiState.value = state.copy(
             selectedStudentId = null
         )
     }
@@ -377,7 +423,7 @@ class GradesViewModel(
             state.showStudentSelection ||
             state.gradeDetails != null ||
             state.gradeRequiresRefresh ||
-            state.retryAfterSeconds > 0
+            state.isRateLimited
         ) {
             return
         }
@@ -412,19 +458,29 @@ class GradesViewModel(
         val state = _uiState.value
 
         if (
+            state.sessionIssue != null ||
             state.isSavingGrade ||
             state.gradeDetails == null
         ) {
             return
         }
 
-        // Нельзя продолжать работать с журналом,
-        // актуальность которого не подтверждена
+
+        // При неподтверждённом состоянии оценки
+        // необходимо получить актуальные данные журнала
 
         if (state.gradeRequiresRefresh) {
+
+            if (state.isRateLimited) {
+                return
+            }
+
             reloadGradeDetails()
             return
         }
+
+
+        // Закрытие диалога без изменения данных журнала
 
         _uiState.value = state.copy(
             gradeDetails = null,
@@ -443,26 +499,23 @@ class GradesViewModel(
 
         if (
             state.sessionIssue != null ||
+            state.isLoading ||
             state.isSavingGrade ||
-            state.gradeDetails == null
+            state.isSavingStudent ||
+            state.showStudentSelection ||
+            state.gradeDetails == null ||
+            state.isRateLimited ||
+            requestJob?.isActive == true
         ) {
             return
         }
 
-        // Удаляем устаревшие данные из интерфейса.
-        // Повторное редактирование возможно только
-        // после успешного получения журнала.
 
-        _uiState.value = state.copy(
-            data = null,
-            gradesByStudent = emptyMap(),
-
-            gradeDetails = null,
-            gradeSaveError = null,
-            gradeRequiresRefresh = false,
-
-            errorMessage = "Необходимо обновить журнал"
-        )
+        // Очистка устаревших данных выполняется
+        // непосредственно в refresh() после всех проверок.
+        //
+        // Это предотвращает потерю данных при невозможности
+        // выполнить запрос обновления.
 
         refresh()
     }
@@ -481,7 +534,7 @@ class GradesViewModel(
             state.isSavingStudent ||
             state.showStudentSelection ||
             state.gradeRequiresRefresh ||
-            state.retryAfterSeconds > 0 ||
+            state.isRateLimited ||
             requestJob?.isActive == true ||
             gradeSaveJob?.isActive == true
         ) {
@@ -613,8 +666,10 @@ class GradesViewModel(
                     is JournalResult.Success -> {
 
                         // Сохранение подтверждено сервером.
+                        //
                         // Не изменяем локальные оценки вручную:
-                        // запрашиваем актуальные данные журнала.
+                        // запрашиваем актуальные данные журнала,
+                        // включая статистику успеваемости.
 
                         _uiState.value = _uiState.value.copy(
                             isSavingGrade = false,
@@ -647,7 +702,9 @@ class GradesViewModel(
                 }
 
             } catch (error: CancellationException) {
+
                 throw error
+
             } catch (error: Exception) {
 
                 if (generation == requestGeneration) {
@@ -671,9 +728,8 @@ class GradesViewModel(
         result: JournalResult.Error
     ) {
 
-        val retryAfter =
-            (result.retryAfterSeconds ?: 0)
-                .coerceAtLeast(0)
+        val retryAfter = resolveRetryAfter(result)
+
 
         // Повторное редактирование без обновления
         // разрешается только при ошибках валидации.
@@ -683,7 +739,7 @@ class GradesViewModel(
 
         val requiresRefresh = when (result.statusCode) {
 
-            400, 422 -> retryAfter > 0
+            400, 422 -> retryAfter > 0L
 
             else -> true
         }
@@ -695,7 +751,36 @@ class GradesViewModel(
             retryAfterSeconds = retryAfter
         )
 
-        startCooldown(result.retryAfterSeconds)
+        startCooldown(retryAfter)
+    }
+
+
+    // Определение продолжительности ограничения
+    // частоты запросов
+
+    private fun resolveRetryAfter(
+        result: JournalResult.Error
+    ): Long {
+
+        val serverRetryAfter = result.retryAfterSeconds
+            ?.takeIf { it > 0L }
+
+        if (serverRetryAfter != null) {
+            return serverRetryAfter
+        }
+
+
+        // При HTTP 429 используем резервное ограничение,
+        // если сервер не указал корректный Retry-After
+
+        return if (result.statusCode == 429) {
+
+            DEFAULT_RETRY_AFTER_SECONDS
+
+        } else {
+
+            0L
+        }
     }
 
 
@@ -736,7 +821,9 @@ class GradesViewModel(
                     }
 
             } catch (error: CancellationException) {
+
                 throw error
+
             } catch (error: Exception) {
 
                 if (_uiState.value.sessionIssue == null) {
@@ -808,7 +895,12 @@ class GradesViewModel(
 
         val state = _uiState.value
 
-        if (state.isSavingStudent) return
+        if (
+            state.sessionIssue != null ||
+            state.isSavingStudent
+        ) {
+            return
+        }
 
         _uiState.value = state.copy(
             showStudentSelection = false,
@@ -876,7 +968,9 @@ class GradesViewModel(
                 )
 
             } catch (error: CancellationException) {
+
                 throw error
+
             } catch (error: Exception) {
 
                 if (_uiState.value.sessionIssue == null) {
@@ -894,30 +988,57 @@ class GradesViewModel(
 
     // Управление ограничениями повторных запросов
 
-    private fun startCooldown(seconds: Long?) {
+    private fun startCooldown(seconds: Long) {
 
         cooldownJob?.cancel()
+        cooldownJob = null
 
-        if (seconds == null || seconds <= 0) return
+        if (seconds <= 0L) {
+
+            _uiState.value = _uiState.value.copy(
+                retryAfterSeconds = 0
+            )
+
+            return
+        }
 
         val startedAt = SystemClock.elapsedRealtime()
+        val generation = requestGeneration
 
         cooldownJob = viewModelScope.launch {
 
             while (true) {
+
+
+                // Ограничение относится только к текущему
+                // состоянию журнала и пользовательскому сеансу
+
+                if (
+                    generation != requestGeneration ||
+                    _uiState.value.sessionIssue != null
+                ) {
+                    return@launch
+                }
+
+
+                // Используем монотонные системные часы.
+                // Изменение системного времени не влияет
+                // на продолжительность ограничения.
 
                 val elapsed =
                     (SystemClock.elapsedRealtime() -
                             startedAt) / 1000
 
                 val remaining =
-                    (seconds - elapsed).coerceAtLeast(0)
+                    (seconds - elapsed).coerceAtLeast(0L)
 
                 _uiState.value = _uiState.value.copy(
                     retryAfterSeconds = remaining
                 )
 
-                if (remaining == 0L) break
+                if (remaining == 0L) {
+                    break
+                }
 
                 delay(1000)
             }
@@ -939,11 +1060,20 @@ class GradesViewModel(
         studentSelectionJob?.cancel()
         gradeSaveJob?.cancel()
 
+        requestJob = null
+        cooldownJob = null
+        personalizationJob = null
+        studentSelectionJob = null
+        gradeSaveJob = null
+
         _uiState.value = GradesUiState(
             isPersonalizationLoading = false,
             sessionIssue = issue
         )
     }
+
+
+    // Полная очистка локального состояния журнала
 
     fun clear() {
 

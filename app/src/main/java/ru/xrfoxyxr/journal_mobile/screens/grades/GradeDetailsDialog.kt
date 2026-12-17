@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import ru.xrfoxyxr.journal_mobile.models.Grade
@@ -34,7 +35,8 @@ fun GradeDetailsDialog(
     requiresRefresh: Boolean,
     onDismiss: () -> Unit,
     onSave: (SaveGradeRecord) -> Unit,
-    onReload: () -> Unit
+    onReload: () -> Unit,
+    retryAfterSeconds: Long = 0L
 ) {
 
     // Проверка прав редактирования оценки
@@ -68,7 +70,7 @@ fun GradeDetailsDialog(
         student.id,
         topic.id
     ) {
-        mutableStateOf(initialGrade)
+        mutableStateOf<Int?>(initialGrade)
     }
 
     var comment by rememberSaveable(
@@ -77,17 +79,6 @@ fun GradeDetailsDialog(
     ) {
         mutableStateOf(initialComment)
     }
-
-
-    // Формирование полного имени студента
-
-    val studentName = listOfNotNull(
-        student.surname,
-        student.firstname,
-        student.middlename
-    )
-        .filter { it.isNotBlank() }
-        .joinToString(" ")
 
 
     // Проверка изменений
@@ -112,30 +103,57 @@ fun GradeDetailsDialog(
         commentLength <= MAX_COMMENT_LENGTH
 
 
+    // Проверка ограничения частоты запросов
+
+    val isRateLimited =
+        retryAfterSeconds > 0L
+
+
     // Возможность редактирования полей
 
     val isEditingEnabled =
         canEdit &&
                 !isSaving &&
-                !requiresRefresh
+                !requiresRefresh &&
+                !isRateLimited
 
 
     // Возможность сохранения изменений
 
     val canSave =
         isEditingEnabled &&
-                selectedGrade in 2..5 &&
+                (selectedGrade?.let { it in 2..5 } == true) &&
                 isCommentValid &&
                 hasChanges
+
+
+    // Возможность обновления журнала
+
+    val canReload =
+        requiresRefresh &&
+                !isSaving &&
+                !isRateLimited
+
+
+    // Возможность закрытия диалогового окна
+
+    val canDismiss =
+        !isSaving &&
+                !(requiresRefresh && isRateLimited)
 
 
     AlertDialog(
 
         onDismissRequest = {
-            if (!isSaving) {
+            if (canDismiss) {
                 onDismiss()
             }
         },
+
+        properties = DialogProperties(
+            dismissOnBackPress = canDismiss,
+            dismissOnClickOutside = canDismiss
+        ),
 
         title = {
 
@@ -161,7 +179,7 @@ fun GradeDetailsDialog(
 
                 GradeDetailsField(
                     title = "Студент",
-                    value = studentName
+                    value = student.fullName
                 )
 
 
@@ -235,7 +253,9 @@ fun GradeDetailsDialog(
 
                         onValueChange = { value ->
 
-                            comment = value
+                            if (isEditingEnabled) {
+                                comment = value
+                            }
                         },
 
                         modifier = Modifier.fillMaxWidth(),
@@ -324,7 +344,7 @@ fun GradeDetailsDialog(
 
                 // Ошибка сохранения
 
-                if (errorMessage != null) {
+                if (!errorMessage.isNullOrBlank()) {
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -343,7 +363,8 @@ fun GradeDetailsDialog(
                 }
 
 
-                // Конфликт изменений или неподтверждённое сохранение
+                // Конфликт изменений
+                // или неподтверждённое сохранение
 
                 if (requiresRefresh) {
 
@@ -355,6 +376,46 @@ fun GradeDetailsDialog(
 
                         color = MaterialTheme.colorScheme.error
                     )
+                }
+
+
+                // Ограничение частоты запросов
+
+                if (isRateLimited) {
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color =
+                            MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor =
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
+
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(8.dp)
+                        ) {
+
+                            Text(
+                                text = "Ограничение частоты запросов",
+                                style =
+                                    MaterialTheme.typography.titleSmall
+                            )
+
+                            Text(
+                                text = "Повторный запрос будет доступен " +
+                                        "через $retryAfterSeconds сек.",
+                                style =
+                                    MaterialTheme.typography.bodyMedium
+                            )
+
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
 
 
@@ -388,11 +449,22 @@ fun GradeDetailsDialog(
                 requiresRefresh -> {
 
                     Button(
-                        onClick = onReload,
-                        enabled = !isSaving
+                        onClick = {
+                            if (canReload) {
+                                onReload()
+                            }
+                        },
+
+                        enabled = canReload
                     ) {
 
-                        Text("Обновить журнал")
+                        Text(
+                            text = if (isRateLimited) {
+                                "Через $retryAfterSeconds сек."
+                            } else {
+                                "Обновить журнал"
+                            }
+                        )
                     }
                 }
 
@@ -402,6 +474,10 @@ fun GradeDetailsDialog(
                         enabled = canSave,
 
                         onClick = {
+
+                            if (!canSave) {
+                                return@Button
+                            }
 
                             val newGrade =
                                 selectedGrade ?: return@Button
@@ -437,14 +513,22 @@ fun GradeDetailsDialog(
                         }
                     ) {
 
-                        Text("Сохранить")
+                        Text(
+                            text = when {
+                                isSaving -> "Сохранение..."
+                                isRateLimited ->
+                                    "Через $retryAfterSeconds сек."
+                                else -> "Сохранить"
+                            }
+                        )
                     }
                 }
 
                 else -> {
 
                     TextButton(
-                        onClick = onDismiss
+                        onClick = onDismiss,
+                        enabled = canDismiss
                     ) {
 
                         Text("Закрыть")
@@ -458,8 +542,13 @@ fun GradeDetailsDialog(
             if (canEdit || requiresRefresh) {
 
                 TextButton(
-                    onClick = onDismiss,
-                    enabled = !isSaving
+                    onClick = {
+                        if (canDismiss) {
+                            onDismiss()
+                        }
+                    },
+
+                    enabled = canDismiss
                 ) {
 
                     Text("Отмена")
