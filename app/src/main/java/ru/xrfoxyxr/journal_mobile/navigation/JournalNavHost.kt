@@ -53,15 +53,22 @@ fun JournalNavHost(
     preferencesStorage: PreferencesStorage,
     onLogout: () -> Unit,
     onSessionIssue: (JournalSessionIssue) -> Unit,
+    onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+
     val navController = rememberNavController()
+
     val currentEntry by navController.currentBackStackEntryAsState()
 
     val sessionIssueHandler by rememberUpdatedState(onSessionIssue)
 
+    val checkUpdatesHandler by rememberUpdatedState(onCheckUpdates)
+
     val journalsFactory = remember(repository) {
+
         viewModelFactory {
+
             initializer {
                 JournalsViewModel(repository)
             }
@@ -72,8 +79,11 @@ fun JournalNavHost(
         user.id,
         preferencesStorage
     ) {
+
         viewModelFactory {
+
             initializer {
+
                 SettingsViewModel(
                     userId = user.id,
                     preferencesStorage = preferencesStorage
@@ -83,20 +93,28 @@ fun JournalNavHost(
     }
 
     val journalsEntry = remember(currentEntry) {
+
         if (currentEntry == null) {
+
             null
+
         } else {
+
             try {
+
                 navController.getBackStackEntry(
                     JournalRoutes.JOURNALS
                 )
+
             } catch (_: IllegalArgumentException) {
+
                 null
             }
         }
     }
 
     val closeNavigation: () -> Unit = {
+
         navController.popBackStack(
             JournalRoutes.JOURNALS,
             inclusive = true
@@ -130,7 +148,9 @@ fun JournalNavHost(
                 onRetry = vm::retry,
 
                 onJournalClick = { id ->
+
                     if (id > 0) {
+
                         navController.navigate(
                             JournalRoutes.grades(id)
                         ) {
@@ -140,6 +160,7 @@ fun JournalNavHost(
                 },
 
                 onOpenSettings = {
+
                     navController.navigate(
                         JournalRoutes.SETTINGS
                     ) {
@@ -151,7 +172,6 @@ fun JournalNavHost(
 
 
         // Просмотр групповой и индивидуальной успеваемости
-        // с поддержкой персонализации студента
 
         composable(
             route = JournalRoutes.GRADES,
@@ -182,8 +202,11 @@ fun JournalNavHost(
                     user.id,
                     preferencesStorage
                 ) {
+
                     viewModelFactory {
+
                         initializer {
+
                             GradesViewModel(
                                 journalId = journalId,
                                 repository = gradeRepository,
@@ -203,8 +226,11 @@ fun JournalNavHost(
                     .collectAsStateWithLifecycle()
 
                 LaunchedEffect(vm, state.sessionIssue) {
+
                     state.sessionIssue?.let { issue ->
+
                         closeNavigation()
+
                         sessionIssueHandler(issue)
                     }
                 }
@@ -267,7 +293,13 @@ fun JournalNavHost(
 
                 onResetPersonalization = vm::resetPersonalization,
                 onRetry = vm::retry,
-                onClearResetError = vm::clearResetError
+                onClearResetError = vm::clearResetError,
+
+                // Ручная проверка обновлений
+
+                onCheckUpdates = {
+                    checkUpdatesHandler()
+                }
             )
         }
     }
@@ -287,8 +319,11 @@ fun JournalNavHost(
             .collectAsStateWithLifecycle()
 
         LaunchedEffect(vm, state.sessionIssue) {
+
             state.sessionIssue?.let { issue ->
+
                 closeNavigation()
+
                 sessionIssueHandler(issue)
             }
         }
@@ -303,21 +338,22 @@ private fun InvalidRouteScreen(
     message: String,
     onBack: () -> Unit
 ) {
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(24.dp),
-
             horizontalAlignment = Alignment.CenterHorizontally,
-
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
             Text(
                 text = "Ошибка",
                 style = MaterialTheme.typography.headlineMedium,
